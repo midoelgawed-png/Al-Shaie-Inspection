@@ -456,20 +456,27 @@ class BackupManager(
     }
 
     suspend fun applyRestore(backup: ParsedBackup): RestoreResult = withContext(Dispatchers.IO) {
+        val newlyCreatedPaths = mutableListOf<String>()
         runCatching {
-            mediaStorage.clearAllMedia()
-
             val restoredSigMap = mutableMapOf<String, String>()
             backup.signaturePayloads.forEach { (oldPath, b64) ->
                 val newPath = mediaStorage.saveBase64File(b64, isSignature = true, ext = "png")
-                if (newPath != null) restoredSigMap[oldPath] = newPath
+                if (newPath != null) {
+                    newlyCreatedPaths.add(newPath)
+                    restoredSigMap[oldPath] = newPath
+                }
             }
 
             val updatedReports = backup.reports.map { r ->
                 val restoredPhotos = ReportMapper.decodePhotos(r.photosJson).mapNotNull { photo ->
                     val payload = backup.photoPayloads[photo.filePath] ?: return@mapNotNull null
                     val newPath = mediaStorage.saveBase64File(payload.second, isSignature = false, ext = payload.first)
-                    newPath?.let { photo.copy(filePath = it) }
+                    if (newPath != null) {
+                        newlyCreatedPaths.add(newPath)
+                        photo.copy(filePath = newPath)
+                    } else {
+                        null
+                    }
                 }
                 val restoredTechs = ReportMapper.decodeTechnicians(r.techniciansJson).map { tech ->
                     tech.copy(signaturePath = tech.signaturePath?.let { restoredSigMap[it] })
@@ -491,12 +498,20 @@ class BackupManager(
                 vehicles = backup.vehicles,
                 reports = updatedReports
             )
+
+            // Only remove previous media after the database replacement succeeded
+            val activeMediaPaths = newlyCreatedPaths.toSet()
+            mediaStorage.deleteAllExcept(activeMediaPaths)
+
             prefs.setLanguage(backup.language, markSelected = true)
             prefs.setThemeMode(backup.themeMode)
             prefs.setReminderIntervalDays(backup.reminderDays)
             prefs.setLastBackupTime(System.currentTimeMillis())
 
             RestoreResult.Success(backup.vehicles.size, updatedReports.size)
-        }.getOrElse { RestoreResult.InvalidFile }
+        }.getOrElse {
+            newlyCreatedPaths.forEach { mediaStorage.deleteFile(it) }
+            RestoreResult.InvalidFile
+        }
     }
 }

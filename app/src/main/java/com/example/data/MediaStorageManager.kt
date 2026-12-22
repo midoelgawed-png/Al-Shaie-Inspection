@@ -117,6 +117,19 @@ class MediaStorageManager(private val context: Context) {
         runCatching { signaturesDir.listFiles()?.forEach { it.delete() } }
     }
 
+    fun deleteAllExcept(keepPaths: Set<String>) {
+        runCatching {
+            photosDir.listFiles()?.forEach { file ->
+                if (file.absolutePath !in keepPaths) file.delete()
+            }
+        }
+        runCatching {
+            signaturesDir.listFiles()?.forEach { file ->
+                if (file.absolutePath !in keepPaths) file.delete()
+            }
+        }
+    }
+
     fun decodeThumbnail(path: String, maxDimension: Int = 512): Bitmap? {
         val file = File(path)
         if (!file.exists()) return null
