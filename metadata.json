@@ -1,0 +1,6 @@
+{
+  "name": "Al Shaie Inspection",
+  "description": "Offline truck technical inspection and repair report app for Al Shaie Company with Arabic RTL and English LTR, local storage, PDF/Excel export, sharing, and full backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
