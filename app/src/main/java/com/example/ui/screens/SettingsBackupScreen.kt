@@ -156,7 +156,7 @@ fun SettingsBackupScreen(
                     ) {
                         KeyValueRow(s.lastBackupLabel, lastBackupFormatted)
                         Text(
-                            text = s.backupScopeInfoV2,
+                            text = s.backupScopeInfoV3,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )

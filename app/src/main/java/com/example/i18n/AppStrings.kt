@@ -295,6 +295,83 @@ interface AppStrings {
     val defaultBadge: String
     val addCustomTechnicianBtn: String
 
+    // Personnel Signatures & New Master Categories
+    val reportPreparersTitle: String
+    val workshopManagersTitle: String
+    val savedSignatureBadge: String
+    val noSavedSignatureHint: String
+    val addSignatureBtn: String
+    val updateSignatureBtn: String
+    val clearSignatureBtn: String
+    val preparerSignatureLabel: String
+    val managerSignatureLabel: String
+    val selectPreparerPlaceholder: String
+    val selectManagerPlaceholder: String
+    val cannotDeletePersonnelLinkedMsg: String
+    val repairCompletedLabel: String
+    val repairPendingLabel: String
+    val autoSignatureAppliedHint: String
+
+    // Company Information (PDF Header & Footer)
+    val companyInfoTitle: String
+    val companyInfoSubtitle: String
+    val upperHeaderSectionTitle: String
+    val lowerFooterSectionTitle: String
+    val leftEnglishSectionTitle: String
+    val rightArabicSectionTitle: String
+    val logoUrlLabel: String
+    val downloadLogoBtn: String
+    val pickLogoFromDeviceBtn: String
+    val removeLogoBtn: String
+    val logoSavedMsg: String
+    val logoDownloadFailedMsg: String
+    val logoPreviewLabel: String
+    val noLogoSelected: String
+    val companyNameEnLabel: String
+    val companyDescEnLabel: String
+    val companyNameArLabel: String
+    val companyDescArLabel: String
+    val crNumberLabel: String
+    val vatNumberLabel: String
+    val addressLabel: String
+    val telephoneLabel: String
+    val mobileLabel: String
+    val emailLabel: String
+    val socialMediaLabel: String
+    val companyInfoSavedMsg: String
+    val resetDefaultsBtn: String
+    val downloadingMsg: String
+
+    // PDF Preview & Print
+    val pdfPreviewTitle: String
+    val savePdfBtn: String
+    val sharePdfBtn: String
+    val printPdfBtn: String
+    val returnToEditBtn: String
+    val pageLabel: String
+    val ofLabel: String
+    val printFailedMsg: String
+    val previewLoadingMsg: String
+
+    // Maintenance Card
+    val maintenanceCardTitle: String
+    val maintenanceCardBtn: String
+    val completedWorkOnlyTitle: String
+    val noCompletedWorkMsg: String
+    val driverSectionTitle: String
+    val driverFullNameLabel: String
+    val driverMobileLabel: String
+    val driverSignatureLabel: String
+    val saveDriverInfoBtn: String
+    val driverInfoSavedMsg: String
+    val driverFieldsRequiredMsg: String
+    val previewMaintenanceCardBtn: String
+    val acknowledgmentTitle: String
+    val acknowledgmentTextAr: String
+    val acknowledgmentTextEn: String
+    val maintenanceDateLabel: String
+    val backupScopeInfoV3: String
+
     fun resolvedLabel(status: ResolvedStatus): String = when (status) {
         ResolvedStatus.YES -> yes
         ResolvedStatus.NO -> no
@@ -534,15 +611,15 @@ object ArabicStrings : AppStrings {
     override val restoreInvalidMsg = "ملف النسخة الاحتياطية غير صالح أو تالف"
     override val aboutSection = "حول التطبيق"
     override val offlineStorageNote = "جميع البيانات محفوظة محلياً داخل الهاتف وتعمل بدون إنترنت أو تسجيل دخول."
-    override val versionLabel = "الإصدار 1.1"
+    override val versionLabel = "الإصدار 1.2"
 
     // Master Data Management (Arabic)
     override val masterDataTitle = "إدارة البيانات الأساسية"
-    override val masterDataSubtitle = "الشركات المصنعة، العملاء، أنواع الشاحنات، والفنيون"
+    override val masterDataSubtitle = "الشركات المصنعة، العملاء، الفنيون، معدو التقارير، مدراء الورشة، وبيانات الشركة"
     override val manufacturersTitle = "الشركات المصنعة"
     override val customersTitle = "العملاء"
     override val vehicleTypesTitle = "أنواع الشاحنات"
-    override val techniciansMasterTitle = "الفنيون والمسميات الوظيفية"
+    override val techniciansMasterTitle = "الفنيون وتواقيعهم"
     override val customerLabel = "العميل"
     override val vehicleTypeLabel = "نوع الشاحنة"
     override val jobTitleLabel = "المسمى الوظيفي"
@@ -567,18 +644,95 @@ object ArabicStrings : AppStrings {
     override val selectOptionPlaceholder = "اختر من القائمة"
     override val selectTechniciansBtn = "اختيار الفنيين المشاركين"
     override val participatingTechniciansTitle = "الفنيون المشاركون والتوقيع"
-    override val supervisorSignatureLabel = "توقيع اعتماد المشرف / مدير الورشة"
+    override val supervisorSignatureLabel = "توقيع مدير الورشة / المشرف"
     override val technicianSignatureLabel = "توقيع الفني"
     override val signedBadge = "موقّع"
     override val unsignedBadge = "بدون توقيع"
     override val filterAllCustomers = "كل العملاء"
     override val entriesCountSuffix = "عنصر"
-    override val manageMasterDataHint = "يمكنك إضافة أو تعديل أو إيقاف العناصر دون فقدان السجلات السابقة"
+    override val manageMasterDataHint = "يمكنك إضافة أو تعديل أو إيقاف العناصر وحفظ التواقيع دون فقدان السجلات السابقة"
     override val noEntriesFound = "لا توجد عناصر مطابقة"
     override val validationSelectMasterFields = "يرجى اختيار الشركة المصنعة والعميل ونوع الشاحنة وإدخال الطراز ورقم اللوحة"
-    override val backupScopeInfoV2 = "تشمل النسخة الاحتياطية: جميع القوائم الأساسية، الشاحنات، التقارير، الصور، تواقيع الفنيين والمشرف، والإعدادات واللغة."
+    override val backupScopeInfoV2 = "تشمل النسخة الاحتياطية: جميع القوائم الأساسية، الشاحنات، التقارير، الصور، التواقيع، بيانات الشركة، كروت الصيانة، والإعدادات واللغة."
     override val defaultBadge = "أساسي"
     override val addCustomTechnicianBtn = "إضافة فني يدوياً"
+
+    // Personnel Signatures & New Master Categories
+    override val reportPreparersTitle = "معدو التقارير"
+    override val workshopManagersTitle = "مدراء الورشة"
+    override val savedSignatureBadge = "توقيع محفوظ"
+    override val noSavedSignatureHint = "لا يوجد توقيع محفوظ بعد"
+    override val addSignatureBtn = "إضافة توقيع"
+    override val updateSignatureBtn = "تحديث التوقيع"
+    override val clearSignatureBtn = "مسح التوقيع"
+    override val preparerSignatureLabel = "توقيع معد التقرير"
+    override val managerSignatureLabel = "توقيع مدير الورشة"
+    override val selectPreparerPlaceholder = "اختر معد التقرير"
+    override val selectManagerPlaceholder = "اختر مدير الورشة"
+    override val cannotDeletePersonnelLinkedMsg = "لا يمكن حذف هذا الشخص لأنه مرتبط بتقارير سابقة. يرجى إيقافه بدلاً من الحذف للحفاظ على السجل."
+    override val repairCompletedLabel = "مكتمل"
+    override val repairPendingLabel = "معلق / مرفوض"
+    override val autoSignatureAppliedHint = "تم إدراج التوقيع المحفوظ تلقائياً"
+
+    // Company Information
+    override val companyInfoTitle = "بيانات الشركة"
+    override val companyInfoSubtitle = "ترويسة وتذييل ملفات PDF ثنائية اللغة والشعار"
+    override val upperHeaderSectionTitle = "الترويسة العلوية – معلومات الشركة"
+    override val lowerFooterSectionTitle = "التذييل السفلي – معلومات التواصل"
+    override val leftEnglishSectionTitle = "الجهة اليسرى – الإنجليزية (ثابتة)"
+    override val rightArabicSectionTitle = "الجهة اليمنى – العربية (ثابتة)"
+    override val logoUrlLabel = "رابط شعار الشركة (URL)"
+    override val downloadLogoBtn = "تحميل الشعار وحفظه"
+    override val pickLogoFromDeviceBtn = "اختيار شعار من الجهاز"
+    override val removeLogoBtn = "إزالة الشعار"
+    override val logoSavedMsg = "تم حفظ شعار الشركة محلياً بنجاح"
+    override val logoDownloadFailedMsg = "تعذر تحميل الشعار من الرابط. تأكد من الاتصال أو اختر صورة من الجهاز."
+    override val logoPreviewLabel = "معاينة الشعار"
+    override val noLogoSelected = "لم يتم حفظ شعار بعد"
+    override val companyNameEnLabel = "اسم الشركة بالإنجليزية"
+    override val companyDescEnLabel = "وصف الشركة بالإنجليزية"
+    override val companyNameArLabel = "اسم الشركة بالعربية"
+    override val companyDescArLabel = "وصف الشركة بالعربية"
+    override val crNumberLabel = "رقم السجل التجاري"
+    override val vatNumberLabel = "الرقم الضريبي"
+    override val addressLabel = "العنوان"
+    override val telephoneLabel = "الهاتف"
+    override val mobileLabel = "الجوال"
+    override val emailLabel = "البريد الإلكتروني"
+    override val socialMediaLabel = "حسابات التواصل الاجتماعي"
+    override val companyInfoSavedMsg = "تم حفظ بيانات الشركة بنجاح"
+    override val resetDefaultsBtn = "استعادة الافتراضي"
+    override val downloadingMsg = "جارٍ التحميل..."
+
+    // PDF Preview & Print
+    override val pdfPreviewTitle = "معاينة ملف PDF"
+    override val savePdfBtn = "حفظ PDF"
+    override val sharePdfBtn = "مشاركة PDF"
+    override val printPdfBtn = "طباعة PDF"
+    override val returnToEditBtn = "العودة للتعديل"
+    override val pageLabel = "صفحة"
+    override val ofLabel = "من"
+    override val printFailedMsg = "تعذر فتح خدمة الطباعة"
+    override val previewLoadingMsg = "جارٍ تجهيز معاينة الصفحات..."
+
+    // Maintenance Card
+    override val maintenanceCardTitle = "كارت الصيانة"
+    override val maintenanceCardBtn = "كارت الصيانة"
+    override val completedWorkOnlyTitle = "أعمال الصيانة المكتملة فقط"
+    override val noCompletedWorkMsg = "لا توجد أعمال صيانة محددة كمكتملة في هذا التقرير."
+    override val driverSectionTitle = "بيانات السائق والتوقيع"
+    override val driverFullNameLabel = "اسم السائق الكامل"
+    override val driverMobileLabel = "رقم جوال السائق"
+    override val driverSignatureLabel = "توقيع السائق"
+    override val saveDriverInfoBtn = "حفظ بيانات وتوقيع السائق"
+    override val driverInfoSavedMsg = "تم حفظ بيانات وتوقيع السائق بنجاح"
+    override val driverFieldsRequiredMsg = "يرجى إدخال اسم السائق ورقم الجوال"
+    override val previewMaintenanceCardBtn = "معاينة كارت الصيانة"
+    override val acknowledgmentTitle = "إقرار الاستلام"
+    override val acknowledgmentTextAr = "أقر أنا السائق المذكور أعلاه باستلام المركبة بعد الانتهاء من أعمال الصيانة الموضحة في هذا الكارت، وأؤكد استلامها بحالتها الموضحة بعد المعاينة."
+    override val acknowledgmentTextEn = "I, the undersigned driver, acknowledge receiving the vehicle after completion of the maintenance work listed in this card, and confirm that I have received it in its inspected condition."
+    override val maintenanceDateLabel = "تاريخ الصيانة"
+    override val backupScopeInfoV3 = "تشمل النسخة الاحتياطية: جميع القوائم الأساسية، الفنيين ومعدي التقارير ومدراء الورشة مع تواقيعهم، بيانات الشركة والشعار، الشاحنات، التقارير، الصور، كروت الصيانة، والإعدادات."
 }
 
 object EnglishStrings : AppStrings {
@@ -804,15 +958,15 @@ object EnglishStrings : AppStrings {
     override val restoreInvalidMsg = "Invalid or corrupted backup file"
     override val aboutSection = "About"
     override val offlineStorageNote = "All data is stored locally on this phone and works without internet or login."
-    override val versionLabel = "Version 1.1"
+    override val versionLabel = "Version 1.2"
 
     // Master Data Management (English)
     override val masterDataTitle = "Master Data Management"
-    override val masterDataSubtitle = "Manufacturers, Customers, Vehicle Types & Technicians"
+    override val masterDataSubtitle = "Manufacturers, Customers, Technicians, Preparers, Managers & Company Info"
     override val manufacturersTitle = "Vehicle Manufacturers"
     override val customersTitle = "Customers"
     override val vehicleTypesTitle = "Vehicle Types"
-    override val techniciansMasterTitle = "Technicians & Job Titles"
+    override val techniciansMasterTitle = "Technicians & Signatures"
     override val customerLabel = "Customer"
     override val vehicleTypeLabel = "Vehicle Type"
     override val jobTitleLabel = "Job Title"
@@ -837,16 +991,93 @@ object EnglishStrings : AppStrings {
     override val selectOptionPlaceholder = "Select from list"
     override val selectTechniciansBtn = "Select Participating Technicians"
     override val participatingTechniciansTitle = "Participating Technicians & Signatures"
-    override val supervisorSignatureLabel = "Supervisor / Manager Approval Signature"
+    override val supervisorSignatureLabel = "Workshop Manager / Supervisor Signature"
     override val technicianSignatureLabel = "Technician Signature"
     override val signedBadge = "Signed"
     override val unsignedBadge = "Unsigned"
     override val filterAllCustomers = "All Customers"
     override val entriesCountSuffix = "items"
-    override val manageMasterDataHint = "Add, edit, or deactivate items without affecting historical records"
+    override val manageMasterDataHint = "Add, edit, deactivate entries, and save permanent signatures without affecting historical records"
     override val noEntriesFound = "No matching entries"
     override val validationSelectMasterFields = "Please select Manufacturer, Customer, Vehicle Type and enter Model and Plate Number"
-    override val backupScopeInfoV2 = "Includes: all master data lists, trucks, reports, photos, technician & supervisor signatures, settings, and language."
+    override val backupScopeInfoV2 = "Includes: all master data, personnel signatures, company info, trucks, reports, photos, maintenance cards, and settings."
     override val defaultBadge = "Default"
     override val addCustomTechnicianBtn = "Add Custom Technician"
+
+    // Personnel Signatures & New Master Categories
+    override val reportPreparersTitle = "Report Preparers"
+    override val workshopManagersTitle = "Workshop Managers"
+    override val savedSignatureBadge = "Signature Saved"
+    override val noSavedSignatureHint = "No saved signature yet"
+    override val addSignatureBtn = "Add Signature"
+    override val updateSignatureBtn = "Update Signature"
+    override val clearSignatureBtn = "Clear Signature"
+    override val preparerSignatureLabel = "Report Preparer Signature"
+    override val managerSignatureLabel = "Workshop Manager Signature"
+    override val selectPreparerPlaceholder = "Select Report Preparer"
+    override val selectManagerPlaceholder = "Select Workshop Manager"
+    override val cannotDeletePersonnelLinkedMsg = "Cannot delete: this person is linked to saved historical reports. Deactivate instead to preserve history."
+    override val repairCompletedLabel = "Completed"
+    override val repairPendingLabel = "Pending / Rejected"
+    override val autoSignatureAppliedHint = "Saved signature inserted automatically"
+
+    // Company Information
+    override val companyInfoTitle = "Company Information"
+    override val companyInfoSubtitle = "Bilingual PDF letterhead, footer contact details & logo"
+    override val upperHeaderSectionTitle = "Upper Header – Company Information"
+    override val lowerFooterSectionTitle = "Lower Footer – Contact Information"
+    override val leftEnglishSectionTitle = "Left Side – English (Fixed)"
+    override val rightArabicSectionTitle = "Right Side – Arabic (Fixed)"
+    override val logoUrlLabel = "Company Logo URL"
+    override val downloadLogoBtn = "Download & Save Logo"
+    override val pickLogoFromDeviceBtn = "Choose Logo from Device"
+    override val removeLogoBtn = "Remove Logo"
+    override val logoSavedMsg = "Company logo saved locally"
+    override val logoDownloadFailedMsg = "Could not download logo from URL. Check connection or pick an image from your device."
+    override val logoPreviewLabel = "Logo Preview"
+    override val noLogoSelected = "No logo saved yet"
+    override val companyNameEnLabel = "English Company Name"
+    override val companyDescEnLabel = "English Company Description"
+    override val companyNameArLabel = "Arabic Company Name"
+    override val companyDescArLabel = "Arabic Company Description"
+    override val crNumberLabel = "Commercial Registration No."
+    override val vatNumberLabel = "VAT Registration No."
+    override val addressLabel = "Address"
+    override val telephoneLabel = "Telephone"
+    override val mobileLabel = "Mobile"
+    override val emailLabel = "Email"
+    override val socialMediaLabel = "Social Media Handle"
+    override val companyInfoSavedMsg = "Company information saved"
+    override val resetDefaultsBtn = "Reset Defaults"
+    override val downloadingMsg = "Downloading..."
+
+    // PDF Preview & Print
+    override val pdfPreviewTitle = "PDF Preview"
+    override val savePdfBtn = "Save PDF"
+    override val sharePdfBtn = "Share PDF"
+    override val printPdfBtn = "Print PDF"
+    override val returnToEditBtn = "Return to Edit"
+    override val pageLabel = "Page"
+    override val ofLabel = "of"
+    override val printFailedMsg = "Could not start printing service"
+    override val previewLoadingMsg = "Rendering pages..."
+
+    // Maintenance Card
+    override val maintenanceCardTitle = "Maintenance Card"
+    override val maintenanceCardBtn = "Maintenance Card"
+    override val completedWorkOnlyTitle = "Completed Maintenance Work Only"
+    override val noCompletedWorkMsg = "No repair items are marked as completed in this report."
+    override val driverSectionTitle = "Driver Information & Signature"
+    override val driverFullNameLabel = "Driver Full Name"
+    override val driverMobileLabel = "Driver Mobile Number"
+    override val driverSignatureLabel = "Driver Signature"
+    override val saveDriverInfoBtn = "Save Driver Info & Signature"
+    override val driverInfoSavedMsg = "Driver information and signature saved"
+    override val driverFieldsRequiredMsg = "Please enter the driver's full name and mobile number"
+    override val previewMaintenanceCardBtn = "Preview Maintenance Card"
+    override val acknowledgmentTitle = "Acknowledgment Statement"
+    override val acknowledgmentTextAr = "أقر أنا السائق المذكور أعلاه باستلام المركبة بعد الانتهاء من أعمال الصيانة الموضحة في هذا الكارت، وأؤكد استلامها بحالتها الموضحة بعد المعاينة."
+    override val acknowledgmentTextEn = "I, the undersigned driver, acknowledge receiving the vehicle after completion of the maintenance work listed in this card, and confirm that I have received it in its inspected condition."
+    override val maintenanceDateLabel = "Maintenance Date"
+    override val backupScopeInfoV3 = "Includes: master data, technicians, preparers & managers with signatures, company info & logo, trucks, reports, photos, maintenance cards, and settings."
 }

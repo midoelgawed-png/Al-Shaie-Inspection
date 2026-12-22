@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AssignmentTurnedIn
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -77,6 +78,8 @@ import com.example.ui.components.LocalFileImage
 import com.example.ui.components.ResolvedStatusBadge
 import com.example.ui.theme.Navy900
 import com.example.ui.theme.SkyAccent400
+import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.SuccessGreenBg
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +91,7 @@ fun ReportDetailScreen(
     onDelete: () -> Unit,
     onExportPdf: (includePhotos: Boolean) -> Unit,
     onExportExcel: () -> Unit,
+    onOpenMaintenanceCard: () -> Unit,
     onBack: () -> Unit
 ) {
     val s = LocalAppStrings.current
@@ -195,6 +199,14 @@ fun ReportDetailScreen(
                                 Text(s.exportExcelBtn)
                             }
                         }
+                        OutlinedButton(
+                            onClick = onOpenMaintenanceCard,
+                            modifier = Modifier.fillMaxWidth().testTag("open_maintenance_card_button")
+                        ) {
+                            Icon(Icons.Outlined.AssignmentTurnedIn, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(s.maintenanceCardBtn, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -263,12 +275,34 @@ fun ReportDetailScreen(
             }
 
             // Section 4
-            if (report.repairWorks.isNotEmpty() || report.partsReplaced.isNotEmpty() || report.additionalTechnicalNotes.isNotBlank()) {
+            if (report.repairWorkItems.isNotEmpty() || report.repairWorks.isNotEmpty() || report.partsReplaced.isNotEmpty() || report.additionalTechnicalNotes.isNotBlank()) {
                 item {
                     IndustrialSectionCard(title = s.section4Title, icon = Icons.Outlined.Build) {
-                        if (report.repairWorks.isNotEmpty()) {
+                        val displayRepairItems = report.repairWorkItems.takeIf { it.isNotEmpty() }
+                            ?: report.repairWorks.map { com.example.data.RepairWorkItem(description = it, completed = true) }
+                        if (displayRepairItems.isNotEmpty()) {
                             Text(s.repairWorkTitle, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                            report.repairWorks.forEachIndexed { i, w -> Text("${i + 1}. $w", style = MaterialTheme.typography.bodyMedium) }
+                            displayRepairItems.filter { it.description.isNotBlank() }.forEachIndexed { i, w ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${i + 1}. ${w.description}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (w.completed) SuccessGreenBg else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = if (w.completed) s.repairCompletedLabel else s.repairPendingLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (w.completed) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                         if (report.partsReplaced.isNotEmpty()) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -366,10 +400,31 @@ fun ReportDetailScreen(
                     }
 
                     KeyValueRow(s.preparedByLabel, report.preparedBy)
+                    val prepSig = report.preparedBySignaturePath
+                    if (!prepSig.isNullOrBlank()) {
+                        Text(s.preparerSignatureLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(88.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .border(1.dp, MaterialTheme.colorScheme.secondary, RoundedCornerShape(10.dp))
+                                .padding(8.dp)
+                        ) {
+                            LocalFileImage(
+                                path = prepSig,
+                                mediaStorage = mediaStorage,
+                                contentDescription = s.preparerSignatureLabel,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                     KeyValueRow(s.technicalSupervisorLabel, report.technicalSupervisor)
                     val supSig = report.effectiveSupervisorSignature()
                     if (!supSig.isNullOrBlank()) {
-                        Text(s.supervisorSignatureLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(s.managerSignatureLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -382,7 +437,7 @@ fun ReportDetailScreen(
                             LocalFileImage(
                                 path = supSig,
                                 mediaStorage = mediaStorage,
-                                contentDescription = s.supervisorSignatureLabel,
+                                contentDescription = s.managerSignatureLabel,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
                             )

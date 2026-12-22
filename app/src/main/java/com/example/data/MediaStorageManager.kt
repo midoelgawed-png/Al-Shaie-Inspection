@@ -11,6 +11,8 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 
 class MediaStorageManager(private val context: Context) {
@@ -20,6 +22,9 @@ class MediaStorageManager(private val context: Context) {
 
     private val signaturesDir: File
         get() = File(context.filesDir, "signatures").apply { if (!exists()) mkdirs() }
+
+    private val logosDir: File
+        get() = File(context.filesDir, "logos").apply { if (!exists()) mkdirs() }
 
     val cameraTempDir: File
         get() = File(context.cacheDir, "camera").apply { if (!exists()) mkdirs() }
@@ -64,6 +69,88 @@ class MediaStorageManager(private val context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Saves a company logo image chosen from the device Photo Picker as a crisp PNG in internal storage.
+     */
+    suspend fun saveLogoFromUri(uri: Uri, maxDimension: Int = 600): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            var sampleSize = 1
+            val longest = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            while (longest / sampleSize > maxDimension) {
+                sampleSize *= 2
+            }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+            } ?: return@withContext null
+
+            val scaled = scaleDownIfNeeded(decoded, maxDimension)
+            val outFile = File(logosDir, "logo_${UUID.randomUUID()}.png")
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+            outFile.absolutePath
+        }.getOrNull()
+    }
+
+    /**
+     * Downloads a company logo from an HTTP/HTTPS URL on demand when online and saves it locally
+     * so PDF headers work fully offline afterwards. Returns null safely if offline or invalid.
+     */
+    suspend fun downloadAndSaveLogo(rawUrl: String, maxDimension: Int = 600): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val trimmed = rawUrl.trim()
+                if (!trimmed.startsWith("https://", ignoreCase = true) &&
+                    !trimmed.startsWith("http://", ignoreCase = true)
+                ) return@withContext null
+
+                val conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    instanceFollowRedirects = true
+                    requestMethod = "GET"
+                }
+                val bytes = try {
+                    if (conn.responseCode !in 200..299) return@withContext null
+                    conn.inputStream.use { it.readBytes() }
+                } finally {
+                    conn.disconnect()
+                }
+                if (bytes.isEmpty() || bytes.size > 10 * 1024 * 1024) return@withContext null
+
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+                var sampleSize = 1
+                val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                while (longest / sampleSize > maxDimension) {
+                    sampleSize *= 2
+                }
+                val decoded = BitmapFactory.decodeByteArray(
+                    bytes,
+                    0,
+                    bytes.size,
+                    BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                ) ?: return@withContext null
+
+                val scaled = scaleDownIfNeeded(decoded, maxDimension)
+                val outFile = File(logosDir, "logo_${UUID.randomUUID()}.png")
+                FileOutputStream(outFile).use { fos ->
+                    scaled.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                }
+                if (scaled !== decoded) scaled.recycle()
+                decoded.recycle()
+                outFile.absolutePath
+            }.getOrNull()
+        }
+
     suspend fun saveSignatureBitmap(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
         runCatching {
             val outFile = File(signaturesDir, "sig_${UUID.randomUUID()}.png")
@@ -74,17 +161,29 @@ class MediaStorageManager(private val context: Context) {
         }.getOrNull()
     }
 
-    suspend fun saveBase64File(base64: String, isSignature: Boolean, ext: String): String? =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = Base64.decode(base64, Base64.DEFAULT)
-                val dir = if (isSignature) signaturesDir else photosDir
-                val prefix = if (isSignature) "sig" else "img"
-                val outFile = File(dir, "${prefix}_${UUID.randomUUID()}.$ext")
-                outFile.writeBytes(bytes)
-                outFile.absolutePath
-            }.getOrNull()
-        }
+    suspend fun saveBase64File(
+        base64: String,
+        isSignature: Boolean,
+        ext: String,
+        isLogo: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val dir = when {
+                isLogo -> logosDir
+                isSignature -> signaturesDir
+                else -> photosDir
+            }
+            val prefix = when {
+                isLogo -> "logo"
+                isSignature -> "sig"
+                else -> "img"
+            }
+            val outFile = File(dir, "${prefix}_${UUID.randomUUID()}.$ext")
+            outFile.writeBytes(bytes)
+            outFile.absolutePath
+        }.getOrNull()
+    }
 
     fun readFileAsBase64(path: String?): String? {
         if (path.isNullOrBlank()) return null
@@ -115,9 +214,10 @@ class MediaStorageManager(private val context: Context) {
     fun clearAllMedia() {
         runCatching { photosDir.listFiles()?.forEach { it.delete() } }
         runCatching { signaturesDir.listFiles()?.forEach { it.delete() } }
+        runCatching { logosDir.listFiles()?.forEach { it.delete() } }
     }
 
-    fun deleteAllExcept(keepPaths: Set<String>) {
+    fun deleteAllExcept(keepPaths: Set<String>, includeLogos: Boolean = false) {
         runCatching {
             photosDir.listFiles()?.forEach { file ->
                 if (file.absolutePath !in keepPaths) file.delete()
@@ -126,6 +226,13 @@ class MediaStorageManager(private val context: Context) {
         runCatching {
             signaturesDir.listFiles()?.forEach { file ->
                 if (file.absolutePath !in keepPaths) file.delete()
+            }
+        }
+        if (includeLogos) {
+            runCatching {
+                logosDir.listFiles()?.forEach { file ->
+                    if (file.absolutePath !in keepPaths) file.delete()
+                }
             }
         }
     }

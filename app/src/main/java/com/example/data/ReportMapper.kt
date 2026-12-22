@@ -6,114 +6,171 @@ import java.util.UUID
 
 object ReportMapper {
 
-    fun toDomain(entity: InspectionReportEntity): InspectionReport = InspectionReport(
-        id = entity.id,
-        reportNumber = entity.reportNumber,
-        vehicleId = entity.vehicleId,
-        manufacturerId = entity.manufacturerId,
-        vehicleMake = entity.vehicleMake,
-        vehicleMakeAr = entity.vehicleMakeAr,
-        vehicleMakeEn = entity.vehicleMakeEn,
-        vehicleModel = entity.vehicleModel,
-        vehicleYear = entity.vehicleYear,
-        plateNumber = entity.plateNumber,
-        vin = entity.vin,
-        odometerReading = entity.odometerReading,
-        customerId = entity.customerId,
-        customerName = entity.customerName,
-        customerNameAr = entity.customerNameAr,
-        customerNameEn = entity.customerNameEn,
-        vehicleTypeId = entity.vehicleTypeId,
-        vehicleTypeName = entity.vehicleTypeName,
-        vehicleTypeNameAr = entity.vehicleTypeNameAr,
-        vehicleTypeNameEn = entity.vehicleTypeNameEn,
-        dateOfRepair = entity.dateOfRepair,
-        workOrderNumber = entity.workOrderNumber,
-        quotationNumber = entity.quotationNumber,
-        customerComplaint = entity.customerComplaint,
-        initialSymptoms = entity.initialSymptoms,
-        vehicleConditionOnArrival = entity.vehicleConditionOnArrival,
-        faultCodes = decodeFaultCodes(entity.faultCodesJson),
-        diagnosticProcedures = decodeProcedures(entity.diagnosticProceduresJson),
-        actualTestResults = entity.actualTestResults,
-        measurements = entity.measurements,
-        confirmedRootCause = entity.confirmedRootCause,
-        repairWorks = decodeStringList(entity.repairWorksJson),
-        partsReplaced = decodeParts(entity.partsReplacedJson),
-        additionalTechnicalNotes = entity.additionalTechnicalNotes,
-        finalInspectionResults = entity.finalInspectionResults,
-        operationalTest = entity.operationalTest,
-        roadTestResults = entity.roadTestResults,
-        faultResolvedStatus = ResolvedStatus.fromCode(entity.faultResolvedStatus),
-        technicalRecommendations = entity.technicalRecommendations,
-        similarFaultRecommendations = entity.similarFaultRecommendations,
-        technicians = decodeTechnicians(entity.techniciansJson),
-        preparedBy = entity.preparedBy,
-        technicalSupervisor = entity.technicalSupervisor,
-        signaturePath = entity.signaturePath,
-        supervisorSignaturePath = entity.supervisorSignaturePath ?: entity.signaturePath,
-        photos = decodePhotos(entity.photosJson),
-        reportLanguage = AppLanguage.fromCode(entity.reportLanguage),
-        createdAt = entity.createdAt,
-        updatedAt = entity.updatedAt
-    )
+    fun toDomain(entity: InspectionReportEntity): InspectionReport {
+        val decodedRepairItems = decodeRepairWorkItems(entity.repairWorkItemsJson, entity.repairWorksJson)
+        val legacyRepairStrings = decodeStringList(entity.repairWorksJson)
+            .ifEmpty { decodedRepairItems.map { it.description }.filter { it.isNotBlank() } }
+        return InspectionReport(
+            id = entity.id,
+            reportNumber = entity.reportNumber,
+            vehicleId = entity.vehicleId,
+            manufacturerId = entity.manufacturerId,
+            vehicleMake = entity.vehicleMake,
+            vehicleMakeAr = entity.vehicleMakeAr,
+            vehicleMakeEn = entity.vehicleMakeEn,
+            vehicleModel = entity.vehicleModel,
+            vehicleYear = entity.vehicleYear,
+            plateNumber = entity.plateNumber,
+            vin = entity.vin,
+            odometerReading = entity.odometerReading,
+            customerId = entity.customerId,
+            customerName = entity.customerName,
+            customerNameAr = entity.customerNameAr,
+            customerNameEn = entity.customerNameEn,
+            vehicleTypeId = entity.vehicleTypeId,
+            vehicleTypeName = entity.vehicleTypeName,
+            vehicleTypeNameAr = entity.vehicleTypeNameAr,
+            vehicleTypeNameEn = entity.vehicleTypeNameEn,
+            dateOfRepair = entity.dateOfRepair,
+            workOrderNumber = entity.workOrderNumber,
+            quotationNumber = entity.quotationNumber,
+            customerComplaint = entity.customerComplaint,
+            initialSymptoms = entity.initialSymptoms,
+            vehicleConditionOnArrival = entity.vehicleConditionOnArrival,
+            faultCodes = decodeFaultCodes(entity.faultCodesJson),
+            diagnosticProcedures = decodeProcedures(entity.diagnosticProceduresJson),
+            actualTestResults = entity.actualTestResults,
+            measurements = entity.measurements,
+            confirmedRootCause = entity.confirmedRootCause,
+            repairWorks = legacyRepairStrings,
+            repairWorkItems = decodedRepairItems,
+            partsReplaced = decodeParts(entity.partsReplacedJson),
+            additionalTechnicalNotes = entity.additionalTechnicalNotes,
+            finalInspectionResults = entity.finalInspectionResults,
+            operationalTest = entity.operationalTest,
+            roadTestResults = entity.roadTestResults,
+            faultResolvedStatus = ResolvedStatus.fromCode(entity.faultResolvedStatus),
+            technicalRecommendations = entity.technicalRecommendations,
+            similarFaultRecommendations = entity.similarFaultRecommendations,
+            technicians = decodeTechnicians(entity.techniciansJson),
+            preparerId = entity.preparerId,
+            preparedBy = entity.preparedBy,
+            preparedBySignaturePath = entity.preparedBySignaturePath?.takeIf { it.isNotBlank() },
+            managerId = entity.managerId,
+            technicalSupervisor = entity.technicalSupervisor,
+            signaturePath = entity.signaturePath,
+            supervisorSignaturePath = entity.supervisorSignaturePath ?: entity.signaturePath,
+            photos = decodePhotos(entity.photosJson),
+            reportLanguage = AppLanguage.fromCode(entity.reportLanguage),
+            createdAt = entity.createdAt,
+            updatedAt = entity.updatedAt
+        )
+    }
 
-    fun toEntity(report: InspectionReport): InspectionReportEntity = InspectionReportEntity(
-        id = report.id,
-        reportNumber = report.reportNumber,
-        vehicleId = report.vehicleId,
-        manufacturerId = report.manufacturerId,
-        vehicleMake = report.vehicleMake.trim(),
-        vehicleMakeAr = report.vehicleMakeAr.trim(),
-        vehicleMakeEn = report.vehicleMakeEn.trim(),
-        vehicleModel = report.vehicleModel.trim(),
-        vehicleYear = report.vehicleYear.trim(),
-        plateNumber = report.plateNumber.trim(),
-        vin = report.vin.trim().uppercase(),
-        odometerReading = report.odometerReading.trim(),
-        customerId = report.customerId,
-        customerName = report.customerName.trim(),
-        customerNameAr = report.customerNameAr.trim(),
-        customerNameEn = report.customerNameEn.trim(),
-        vehicleTypeId = report.vehicleTypeId,
-        vehicleTypeName = report.vehicleTypeName.trim(),
-        vehicleTypeNameAr = report.vehicleTypeNameAr.trim(),
-        vehicleTypeNameEn = report.vehicleTypeNameEn.trim(),
-        dateOfRepair = report.dateOfRepair.trim(),
-        workOrderNumber = report.workOrderNumber.trim(),
-        quotationNumber = report.quotationNumber.trim(),
-        customerComplaint = report.customerComplaint.trim(),
-        initialSymptoms = report.initialSymptoms.trim(),
-        vehicleConditionOnArrival = report.vehicleConditionOnArrival.trim(),
-        faultCodesJson = encodeFaultCodes(report.faultCodes.filter { it.code.isNotBlank() || it.description.isNotBlank() }),
-        diagnosticProceduresJson = encodeProcedures(report.diagnosticProcedures.filter { it.step.isNotBlank() || it.result.isNotBlank() }),
-        actualTestResults = report.actualTestResults.trim(),
-        measurements = report.measurements.trim(),
-        confirmedRootCause = report.confirmedRootCause.trim(),
-        repairWorksJson = encodeStringList(report.repairWorks.map { it.trim() }.filter { it.isNotBlank() }),
-        partsReplacedJson = encodeParts(report.partsReplaced.filter { it.name.isNotBlank() || it.partNumber.isNotBlank() }),
-        additionalTechnicalNotes = report.additionalTechnicalNotes.trim(),
-        finalInspectionResults = report.finalInspectionResults.trim(),
-        operationalTest = report.operationalTest.trim(),
-        roadTestResults = report.roadTestResults.trim(),
-        faultResolvedStatus = report.faultResolvedStatus.code,
-        technicalRecommendations = report.technicalRecommendations.trim(),
-        similarFaultRecommendations = report.similarFaultRecommendations.trim(),
-        techniciansJson = encodeTechnicians(
-            report.technicians.filter {
-                it.name.isNotBlank() || it.nameAr.isNotBlank() || it.nameEn.isNotBlank() ||
-                    it.specialization.isNotBlank() || it.jobTitleAr.isNotBlank() || it.jobTitleEn.isNotBlank()
-            }
-        ),
-        preparedBy = report.preparedBy.trim(),
-        technicalSupervisor = report.technicalSupervisor.trim(),
-        signaturePath = report.signaturePath?.takeIf { it.isNotBlank() } ?: report.supervisorSignaturePath?.takeIf { it.isNotBlank() },
-        supervisorSignaturePath = report.supervisorSignaturePath?.takeIf { it.isNotBlank() } ?: report.signaturePath?.takeIf { it.isNotBlank() },
-        photosJson = encodePhotos(report.photos),
-        reportLanguage = report.reportLanguage.code,
-        createdAt = report.createdAt,
-        updatedAt = report.updatedAt
-    )
+    fun toEntity(report: InspectionReport): InspectionReportEntity {
+        val cleanedWorkItems = if (report.repairWorkItems.isNotEmpty()) {
+            report.repairWorkItems
+                .map { it.copy(description = it.description.trim()) }
+                .filter { it.description.isNotBlank() }
+        } else {
+            report.repairWorks.map { it.trim() }.filter { it.isNotBlank() }
+                .map { RepairWorkItem(description = it, completed = true) }
+        }
+        val legacyWorksList = cleanedWorkItems.map { it.description }
+
+        return InspectionReportEntity(
+            id = report.id,
+            reportNumber = report.reportNumber,
+            vehicleId = report.vehicleId,
+            manufacturerId = report.manufacturerId,
+            vehicleMake = report.vehicleMake.trim(),
+            vehicleMakeAr = report.vehicleMakeAr.trim(),
+            vehicleMakeEn = report.vehicleMakeEn.trim(),
+            vehicleModel = report.vehicleModel.trim(),
+            vehicleYear = report.vehicleYear.trim(),
+            plateNumber = report.plateNumber.trim(),
+            vin = report.vin.trim().uppercase(),
+            odometerReading = report.odometerReading.trim(),
+            customerId = report.customerId,
+            customerName = report.customerName.trim(),
+            customerNameAr = report.customerNameAr.trim(),
+            customerNameEn = report.customerNameEn.trim(),
+            vehicleTypeId = report.vehicleTypeId,
+            vehicleTypeName = report.vehicleTypeName.trim(),
+            vehicleTypeNameAr = report.vehicleTypeNameAr.trim(),
+            vehicleTypeNameEn = report.vehicleTypeNameEn.trim(),
+            dateOfRepair = report.dateOfRepair.trim(),
+            workOrderNumber = report.workOrderNumber.trim(),
+            quotationNumber = report.quotationNumber.trim(),
+            customerComplaint = report.customerComplaint.trim(),
+            initialSymptoms = report.initialSymptoms.trim(),
+            vehicleConditionOnArrival = report.vehicleConditionOnArrival.trim(),
+            faultCodesJson = encodeFaultCodes(report.faultCodes.filter { it.code.isNotBlank() || it.description.isNotBlank() }),
+            diagnosticProceduresJson = encodeProcedures(report.diagnosticProcedures.filter { it.step.isNotBlank() || it.result.isNotBlank() }),
+            actualTestResults = report.actualTestResults.trim(),
+            measurements = report.measurements.trim(),
+            confirmedRootCause = report.confirmedRootCause.trim(),
+            repairWorksJson = encodeStringList(legacyWorksList),
+            repairWorkItemsJson = encodeRepairWorkItems(cleanedWorkItems),
+            partsReplacedJson = encodeParts(report.partsReplaced.filter { it.name.isNotBlank() || it.partNumber.isNotBlank() }),
+            additionalTechnicalNotes = report.additionalTechnicalNotes.trim(),
+            finalInspectionResults = report.finalInspectionResults.trim(),
+            operationalTest = report.operationalTest.trim(),
+            roadTestResults = report.roadTestResults.trim(),
+            faultResolvedStatus = report.faultResolvedStatus.code,
+            technicalRecommendations = report.technicalRecommendations.trim(),
+            similarFaultRecommendations = report.similarFaultRecommendations.trim(),
+            techniciansJson = encodeTechnicians(
+                report.technicians.filter {
+                    it.name.isNotBlank() || it.nameAr.isNotBlank() || it.nameEn.isNotBlank() ||
+                        it.specialization.isNotBlank() || it.jobTitleAr.isNotBlank() || it.jobTitleEn.isNotBlank()
+                }
+            ),
+            preparerId = report.preparerId,
+            preparedBy = report.preparedBy.trim(),
+            preparedBySignaturePath = report.preparedBySignaturePath?.takeIf { it.isNotBlank() },
+            managerId = report.managerId,
+            technicalSupervisor = report.technicalSupervisor.trim(),
+            signaturePath = report.signaturePath?.takeIf { it.isNotBlank() } ?: report.supervisorSignaturePath?.takeIf { it.isNotBlank() },
+            supervisorSignaturePath = report.supervisorSignaturePath?.takeIf { it.isNotBlank() } ?: report.signaturePath?.takeIf { it.isNotBlank() },
+            photosJson = encodePhotos(report.photos),
+            reportLanguage = report.reportLanguage.code,
+            createdAt = report.createdAt,
+            updatedAt = report.updatedAt
+        )
+    }
+
+    fun encodeRepairWorkItems(list: List<RepairWorkItem>): String {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id)
+                put("description", it.description)
+                put("completed", it.completed)
+            })
+        }
+        return arr.toString()
+    }
+
+    fun decodeRepairWorkItems(itemsJson: String, legacyListJson: String): List<RepairWorkItem> {
+        if (itemsJson.isNotBlank()) {
+            val parsed = runCatching {
+                val arr = JSONArray(itemsJson)
+                List(arr.length()) { i ->
+                    val o = arr.getJSONObject(i)
+                    RepairWorkItem(
+                        id = o.optString("id", UUID.randomUUID().toString()),
+                        description = o.optString("description", ""),
+                        completed = o.optBoolean("completed", true)
+                    )
+                }.filter { it.description.isNotBlank() }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return decodeStringList(legacyListJson).map {
+            RepairWorkItem(description = it, completed = true)
+        }
+    }
 
     fun encodeFaultCodes(list: List<FaultCodeItem>): String {
         val arr = JSONArray()

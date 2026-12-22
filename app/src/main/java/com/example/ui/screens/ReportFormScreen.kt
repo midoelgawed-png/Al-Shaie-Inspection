@@ -79,10 +79,13 @@ import com.example.data.MasterTechnicianEntity
 import com.example.data.PartItem
 import com.example.data.PhotoAttachment
 import com.example.data.PhotoCategory
+import com.example.data.RepairWorkItem
+import com.example.data.ReportPreparerEntity
 import com.example.data.ResolvedStatus
 import com.example.data.TechnicianItem
 import com.example.data.VehicleEntity
 import com.example.data.VehicleTypeEntity
+import com.example.data.WorkshopManagerEntity
 import com.example.export.ShareHelper
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
@@ -104,6 +107,8 @@ fun ReportFormScreen(
     customers: List<CustomerEntity>,
     vehicleTypes: List<VehicleTypeEntity>,
     masterTechnicians: List<MasterTechnicianEntity>,
+    reportPreparers: List<ReportPreparerEntity>,
+    workshopManagers: List<WorkshopManagerEntity>,
     currentLanguage: AppLanguage,
     viewModel: AppViewModel,
     onSaved: (Long) -> Unit,
@@ -138,6 +143,14 @@ fun ReportFormScreen(
     }
     val activeMasterTechs = remember(masterTechnicians) {
         masterTechnicians.filter { it.isActive }
+    }
+    val activePreparers = remember(reportPreparers, existingReport) {
+        val currentId = existingReport?.preparerId
+        reportPreparers.filter { it.isActive || it.id == currentId }
+    }
+    val activeManagers = remember(workshopManagers, existingReport) {
+        val currentId = existingReport?.managerId
+        workshopManagers.filter { it.isActive || it.id == currentId }
     }
 
     // Section 1: Vehicle Details + Master Data links & bilingual snapshots
@@ -176,7 +189,14 @@ fun ReportFormScreen(
     var confirmedRootCause by remember { mutableStateOf(existingReport?.confirmedRootCause ?: "") }
 
     // Section 4
-    val repairWorks = remember { mutableStateListOf<String>().apply { addAll(existingReport?.repairWorks ?: emptyList()) } }
+    val repairWorkItems = remember {
+        mutableStateListOf<RepairWorkItem>().apply {
+            val initial = existingReport?.repairWorkItems?.takeIf { it.isNotEmpty() }
+                ?: existingReport?.repairWorks?.map { RepairWorkItem(description = it, completed = true) }
+                ?: emptyList()
+            addAll(initial)
+        }
+    }
     val partsReplaced = remember { mutableStateListOf<PartItem>().apply { addAll(existingReport?.partsReplaced ?: emptyList()) } }
     var additionalNotes by remember { mutableStateOf(existingReport?.additionalTechnicalNotes ?: "") }
 
@@ -190,9 +210,12 @@ fun ReportFormScreen(
     var techRecommendations by remember { mutableStateOf(existingReport?.technicalRecommendations ?: "") }
     var similarRecommendations by remember { mutableStateOf(existingReport?.similarFaultRecommendations ?: "") }
 
-    // Section 7: Participating Technicians (each with own signature) + Supervisor signature
+    // Section 7: Participating Technicians + Report Preparer + Workshop Manager snapshot signatures
     val technicians = remember { mutableStateListOf<TechnicianItem>().apply { addAll(existingReport?.technicians ?: emptyList()) } }
+    var preparerId by remember { mutableStateOf(existingReport?.preparerId) }
     var preparedBy by remember { mutableStateOf(existingReport?.preparedBy ?: "") }
+    var preparedBySignaturePath by remember { mutableStateOf(existingReport?.preparedBySignaturePath) }
+    var managerId by remember { mutableStateOf(existingReport?.managerId) }
     var supervisor by remember { mutableStateOf(existingReport?.technicalSupervisor ?: "") }
     var supervisorSignaturePath by remember { mutableStateOf(existingReport?.effectiveSupervisorSignature()) }
 
@@ -202,7 +225,7 @@ fun ReportFormScreen(
     // Pickers & Signature Pad Target
     var showTruckPicker by remember { mutableStateOf(false) }
     var showTechPicker by remember { mutableStateOf(false) }
-    // null = hidden, "SUPERVISOR" = supervisor approval signature, otherwise = technicianItem.id
+    // null = hidden, "PREPARER" = report preparer, "SUPERVISOR" = workshop manager, else = technicianItem.id
     var signatureTargetId by remember { mutableStateOf<String?>(null) }
     var previewPhoto by remember { mutableStateOf<PhotoAttachment?>(null) }
     var replacingPhotoId by remember { mutableStateOf<String?>(null) }
@@ -311,7 +334,8 @@ fun ReportFormScreen(
                 actualTestResults = actualTestResults,
                 measurements = measurements,
                 confirmedRootCause = confirmedRootCause,
-                repairWorks = repairWorks.toList(),
+                repairWorks = repairWorkItems.map { it.description }.filter { it.isNotBlank() },
+                repairWorkItems = repairWorkItems.toList(),
                 partsReplaced = partsReplaced.toList(),
                 additionalTechnicalNotes = additionalNotes,
                 finalInspectionResults = finalInspectionResults,
@@ -321,7 +345,10 @@ fun ReportFormScreen(
                 technicalRecommendations = techRecommendations,
                 similarFaultRecommendations = similarRecommendations,
                 technicians = technicians.toList(),
+                preparerId = preparerId,
                 preparedBy = preparedBy,
+                preparedBySignaturePath = preparedBySignaturePath,
+                managerId = managerId,
                 technicalSupervisor = supervisor,
                 signaturePath = supervisorSignaturePath,
                 supervisorSignaturePath = supervisorSignaturePath,
@@ -554,7 +581,7 @@ fun ReportFormScreen(
             // Section 4
             item {
                 RepairsFormSection(
-                    repairWorks = repairWorks,
+                    repairWorkItems = repairWorkItems,
                     partsReplaced = partsReplaced,
                     additionalNotes = additionalNotes,
                     onAdditionalNotesChange = { additionalNotes = it }
@@ -619,14 +646,51 @@ fun ReportFormScreen(
                 }
             }
 
-            // Section 7: Participating Technicians & Individual Signatures + Supervisor Approval Signature
+            // Section 7: Participating Technicians, Report Preparer, Workshop Manager & Snapshot Signatures
             item {
                 TechniciansAndSignatureSection(
                     technicians = technicians,
+                    reportPreparers = activePreparers,
                     preparedBy = preparedBy,
-                    onPreparedByChange = { preparedBy = it },
+                    onPreparedByChange = {
+                        preparedBy = it
+                        if (it.isBlank()) preparerId = null
+                    },
+                    onSelectPreparer = { prep ->
+                        preparerId = prep.id
+                        preparedBy = prep.displayName(lang)
+                        scope.launch {
+                            val copied = viewModel.copySignatureSnapshot(prep.signaturePath)
+                            if (copied != null) {
+                                preparedBySignaturePath = copied
+                                viewModel.showMessage(s.autoSignatureAppliedHint)
+                            } else {
+                                preparedBySignaturePath = null
+                            }
+                        }
+                    },
+                    preparedBySignaturePath = preparedBySignaturePath,
+                    onOpenPreparerSignaturePad = { signatureTargetId = "PREPARER" },
+                    onClearPreparerSignature = { preparedBySignaturePath = null },
+                    workshopManagers = activeManagers,
                     supervisor = supervisor,
-                    onSupervisorChange = { supervisor = it },
+                    onSupervisorChange = {
+                        supervisor = it
+                        if (it.isBlank()) managerId = null
+                    },
+                    onSelectManager = { mgr ->
+                        managerId = mgr.id
+                        supervisor = mgr.displayName(lang)
+                        scope.launch {
+                            val copied = viewModel.copySignatureSnapshot(mgr.signaturePath)
+                            if (copied != null) {
+                                supervisorSignaturePath = copied
+                                viewModel.showMessage(s.autoSignatureAppliedHint)
+                            } else {
+                                supervisorSignaturePath = null
+                            }
+                        }
+                    },
                     supervisorSignaturePath = supervisorSignaturePath,
                     mediaStorage = viewModel.mediaStorage,
                     onOpenTechnicianPicker = { showTechPicker = true },
@@ -753,6 +817,34 @@ fun ReportFormScreen(
                 activeMasterTechs.forEach { mt ->
                     val existingIdx = technicians.indexOfFirst { it.masterTechnicianId == mt.id }
                     val isSelected = existingIdx >= 0
+                    fun toggleMasterTech(wantSelected: Boolean) {
+                        val idxNow = technicians.indexOfFirst { it.masterTechnicianId == mt.id }
+                        if (wantSelected && idxNow < 0) {
+                            val newItem = TechnicianItem(
+                                masterTechnicianId = mt.id,
+                                name = mt.displayName(lang),
+                                nameAr = mt.nameAr,
+                                nameEn = mt.nameEn,
+                                specialization = mt.displayJobTitle(lang),
+                                jobTitleAr = mt.jobTitleAr,
+                                jobTitleEn = mt.jobTitleEn
+                            )
+                            technicians.add(newItem)
+                            if (!mt.signaturePath.isNullOrBlank()) {
+                                scope.launch {
+                                    val snapshot = viewModel.copySignatureSnapshot(mt.signaturePath)
+                                    if (snapshot != null) {
+                                        val targetIdx = technicians.indexOfFirst { it.id == newItem.id }
+                                        if (targetIdx >= 0) {
+                                            technicians[targetIdx] = technicians[targetIdx].copy(signaturePath = snapshot)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (!wantSelected && idxNow >= 0) {
+                            technicians.removeAt(idxNow)
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(
@@ -761,23 +853,7 @@ fun ReportFormScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                if (isSelected) {
-                                    technicians.removeAt(existingIdx)
-                                } else {
-                                    technicians.add(
-                                        TechnicianItem(
-                                            masterTechnicianId = mt.id,
-                                            name = mt.displayName(lang),
-                                            nameAr = mt.nameAr,
-                                            nameEn = mt.nameEn,
-                                            specialization = mt.displayJobTitle(lang),
-                                            jobTitleAr = mt.jobTitleAr,
-                                            jobTitleEn = mt.jobTitleEn
-                                        )
-                                    )
-                                }
-                            }
+                            .clickable { toggleMasterTech(!isSelected) }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -786,28 +862,18 @@ fun ReportFormScreen(
                         ) {
                             Checkbox(
                                 checked = isSelected,
-                                onCheckedChange = { checked ->
-                                    val idxNow = technicians.indexOfFirst { it.masterTechnicianId == mt.id }
-                                    if (checked && idxNow < 0) {
-                                        technicians.add(
-                                            TechnicianItem(
-                                                masterTechnicianId = mt.id,
-                                                name = mt.displayName(lang),
-                                                nameAr = mt.nameAr,
-                                                nameEn = mt.nameEn,
-                                                specialization = mt.displayJobTitle(lang),
-                                                jobTitleAr = mt.jobTitleAr,
-                                                jobTitleEn = mt.jobTitleEn
-                                            )
-                                        )
-                                    } else if (!checked && idxNow >= 0) {
-                                        technicians.removeAt(idxNow)
-                                    }
-                                }
+                                onCheckedChange = { checked -> toggleMasterTech(checked) }
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(mt.displayName(lang), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(mt.displayJobTitle(lang), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (!mt.signaturePath.isNullOrBlank()) {
+                                    Text(
+                                        text = s.savedSignatureBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
                             }
                         }
                     }
@@ -816,7 +882,7 @@ fun ReportFormScreen(
         }
     }
 
-    // Shared Signature Pad Dialog (routes to individual technician OR supervisor approval)
+    // Shared Signature Pad Dialog (routes to technician, report preparer, or workshop manager)
     val activeSigTarget = signatureTargetId
     if (activeSigTarget != null) {
         SignaturePadDialog(
@@ -826,11 +892,13 @@ fun ReportFormScreen(
                     val savedPath = viewModel.saveSignature(bmp)
                     bmp.recycle()
                     if (savedPath != null) {
-                        if (activeSigTarget == "SUPERVISOR") {
-                            supervisorSignaturePath = savedPath
-                        } else {
-                            val idx = technicians.indexOfFirst { it.id == activeSigTarget }
-                            if (idx >= 0) technicians[idx] = technicians[idx].copy(signaturePath = savedPath)
+                        when (activeSigTarget) {
+                            "PREPARER" -> preparedBySignaturePath = savedPath
+                            "SUPERVISOR" -> supervisorSignaturePath = savedPath
+                            else -> {
+                                val idx = technicians.indexOfFirst { it.id == activeSigTarget }
+                                if (idx >= 0) technicians[idx] = technicians[idx].copy(signaturePath = savedPath)
+                            }
                         }
                     }
                 }

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Troubleshoot
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,11 +54,15 @@ import com.example.data.MediaStorageManager
 import com.example.data.PartItem
 import com.example.data.PhotoAttachment
 import com.example.data.PhotoCategory
+import com.example.data.RepairWorkItem
+import com.example.data.ReportPreparerEntity
 import com.example.data.TechnicianItem
+import com.example.data.WorkshopManagerEntity
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.components.IndustrialSectionCard
 import com.example.ui.components.LocalFileImage
+import com.example.ui.components.MasterDropdownField
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.SuccessGreenBg
 
@@ -181,7 +186,7 @@ fun DiagnosticsFormSection(
 
 @Composable
 fun RepairsFormSection(
-    repairWorks: SnapshotStateList<String>,
+    repairWorkItems: SnapshotStateList<RepairWorkItem>,
     partsReplaced: SnapshotStateList<PartItem>,
     additionalNotes: String,
     onAdditionalNotesChange: (String) -> Unit
@@ -190,21 +195,54 @@ fun RepairsFormSection(
 
     IndustrialSectionCard(title = s.section4Title, icon = Icons.Outlined.Build) {
         Text(text = s.repairWorkTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        repairWorks.forEachIndexed { idx, work ->
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = work,
-                    onValueChange = { repairWorks[idx] = it },
-                    label = { Text("${s.repairWorkItemHint} #${idx + 1}") },
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = { repairWorks.removeAt(idx) }) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = s.delete, tint = MaterialTheme.colorScheme.error)
+        repairWorkItems.forEachIndexed { idx, work ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (work.completed) SuccessGreenBg.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(
+                    1.dp,
+                    if (work.completed) SuccessGreen.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = work.description,
+                            onValueChange = { repairWorkItems[idx] = work.copy(description = it) },
+                            label = { Text("${s.repairWorkItemHint} #${idx + 1}") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { repairWorkItems.removeAt(idx) }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = s.delete, tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { repairWorkItems[idx] = work.copy(completed = !work.completed) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = work.completed,
+                                onCheckedChange = { checked -> repairWorkItems[idx] = work.copy(completed = checked) },
+                                modifier = Modifier.testTag("repair_completed_checkbox_$idx")
+                            )
+                            Text(
+                                text = if (work.completed) s.repairCompletedLabel else s.repairPendingLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (work.completed) SuccessGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
         }
         OutlinedButton(
-            onClick = { repairWorks.add("") },
+            onClick = { repairWorkItems.add(RepairWorkItem(completed = true)) },
             modifier = Modifier.fillMaxWidth().testTag("add_repair_work_button")
         ) {
             Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -276,10 +314,17 @@ fun RepairsFormSection(
 @Composable
 fun TechniciansAndSignatureSection(
     technicians: SnapshotStateList<TechnicianItem>,
+    reportPreparers: List<ReportPreparerEntity>,
     preparedBy: String,
     onPreparedByChange: (String) -> Unit,
+    onSelectPreparer: (ReportPreparerEntity) -> Unit,
+    preparedBySignaturePath: String?,
+    onOpenPreparerSignaturePad: () -> Unit,
+    onClearPreparerSignature: () -> Unit,
+    workshopManagers: List<WorkshopManagerEntity>,
     supervisor: String,
     onSupervisorChange: (String) -> Unit,
+    onSelectManager: (WorkshopManagerEntity) -> Unit,
     supervisorSignaturePath: String?,
     mediaStorage: MediaStorageManager,
     onOpenTechnicianPicker: () -> Unit,
@@ -426,6 +471,17 @@ fun TechniciansAndSignatureSection(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+        // Report Preparer selection + snapshot signature
+        if (reportPreparers.isNotEmpty()) {
+            MasterDropdownField(
+                label = s.selectPreparerPlaceholder,
+                selectedText = preparedBy,
+                items = reportPreparers,
+                itemLabel = { it.displayName(lang) },
+                onItemSelected = onSelectPreparer,
+                testTag = "report_preparer_dropdown"
+            )
+        }
         OutlinedTextField(
             value = preparedBy,
             onValueChange = onPreparedByChange,
@@ -433,6 +489,58 @@ fun TechniciansAndSignatureSection(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("input_prepared_by")
         )
+        Text(
+            text = s.preparerSignatureLabel,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        if (!preparedBySignaturePath.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color.White,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.secondary, RoundedCornerShape(12.dp))
+            ) {
+                LocalFileImage(
+                    path = preparedBySignaturePath,
+                    mediaStorage = mediaStorage,
+                    contentDescription = s.preparerSignatureLabel,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().padding(8.dp)
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onOpenPreparerSignaturePad,
+                modifier = Modifier.weight(1f).testTag("draw_preparer_signature_button")
+            ) {
+                Icon(Icons.Outlined.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (preparedBySignaturePath.isNullOrBlank()) s.drawSignatureBtn else s.replaceSignatureBtn)
+            }
+            if (!preparedBySignaturePath.isNullOrBlank()) {
+                TextButton(onClick = onClearPreparerSignature) {
+                    Text(s.delete, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        // Workshop Manager / Technical Supervisor selection + snapshot signature
+        if (workshopManagers.isNotEmpty()) {
+            MasterDropdownField(
+                label = s.selectManagerPlaceholder,
+                selectedText = supervisor,
+                items = workshopManagers,
+                itemLabel = { it.displayName(lang) },
+                onItemSelected = onSelectManager,
+                testTag = "report_manager_dropdown"
+            )
+        }
         OutlinedTextField(
             value = supervisor,
             onValueChange = onSupervisorChange,
@@ -441,9 +549,8 @@ fun TechniciansAndSignatureSection(
             modifier = Modifier.fillMaxWidth().testTag("input_supervisor")
         )
 
-        // Separate Supervisor / Workshop Manager Approval Signature
         Text(
-            text = s.supervisorSignatureLabel,
+            text = s.managerSignatureLabel,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold
         )
@@ -459,7 +566,7 @@ fun TechniciansAndSignatureSection(
                 LocalFileImage(
                     path = supervisorSignaturePath,
                     mediaStorage = mediaStorage,
-                    contentDescription = s.supervisorSignatureLabel,
+                    contentDescription = s.managerSignatureLabel,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxWidth().padding(8.dp)
                 )

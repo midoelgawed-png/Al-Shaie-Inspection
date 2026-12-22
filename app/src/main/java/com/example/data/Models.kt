@@ -1,6 +1,7 @@
 package com.example.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class AppLanguage(val code: String) {
@@ -104,6 +105,7 @@ data class MasterTechnicianEntity(
     val nameEn: String,
     val jobTitleAr: String,
     val jobTitleEn: String,
+    val signaturePath: String? = null,
     val isActive: Boolean = true,
     val isDefault: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
@@ -112,6 +114,79 @@ data class MasterTechnicianEntity(
     fun displayName(language: AppLanguage): String = localizedPair(nameAr, nameEn, language)
     fun displayJobTitle(language: AppLanguage): String = localizedPair(jobTitleAr, jobTitleEn, language)
 }
+
+@Entity(tableName = "report_preparers")
+data class ReportPreparerEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val nameAr: String,
+    val nameEn: String,
+    val jobTitleAr: String = "",
+    val jobTitleEn: String = "",
+    val signaturePath: String? = null,
+    val isActive: Boolean = true,
+    val isDefault: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun displayName(language: AppLanguage): String = localizedPair(nameAr, nameEn, language)
+    fun displayJobTitle(language: AppLanguage): String = localizedPair(jobTitleAr, jobTitleEn, language)
+}
+
+@Entity(tableName = "workshop_managers")
+data class WorkshopManagerEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val nameAr: String,
+    val nameEn: String,
+    val jobTitleAr: String = "",
+    val jobTitleEn: String = "",
+    val signaturePath: String? = null,
+    val isActive: Boolean = true,
+    val isDefault: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun displayName(language: AppLanguage): String = localizedPair(nameAr, nameEn, language)
+    fun displayJobTitle(language: AppLanguage): String = localizedPair(jobTitleAr, jobTitleEn, language)
+}
+
+@Entity(tableName = "company_info")
+data class CompanyInfoEntity(
+    @PrimaryKey val id: Long = 1L,
+    val logoUrl: String = "",
+    val localLogoPath: String? = null,
+    val nameEn: String = "Ebda’a Al Shaie Logistics Services Company",
+    val descriptionEn: String = "Truck Maintenance & Logistics Services",
+    val crNumberEn: String = "1010640979",
+    val vatNumberEn: String = "31242608600003",
+    val nameAr: String = "شركة إبداع الشائع للخدمات اللوجستية",
+    val descriptionAr: String = "صيانة شاحنات وخدمات لوجستية",
+    val crNumberAr: String = "1010640979",
+    val vatNumberAr: String = "31242608600003",
+    val addressAr: String = "المملكة العربية السعودية - الرياض - السلي - صناعية النور - الدائري الشرقي - ص.ب 2784-6956 - الرمز البريدي 14515",
+    val phoneAr: String = "0114105551",
+    val mobileAr: String = "0550668333",
+    val emailAr: String = "Info@alshaiemaint-cent.com",
+    val socialHandleAr: String = "@alshaiecenter",
+    val addressEn: String = "Kingdom of Saudi Arabia - Riyadh - Al Sulay - Al Noor Industrial Area - Eastern Ring Road - P.O. Box 2784-6956 - Postal Code 14515",
+    val phoneEn: String = "0114105551",
+    val mobileEn: String = "0550668333",
+    val emailEn: String = "Info@alshaiemaint-cent.com",
+    val socialHandleEn: String = "@alshaiecenter",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "maintenance_cards",
+    indices = [Index(value = ["reportId"], unique = true)]
+)
+data class MaintenanceCardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val reportId: Long,
+    val driverName: String = "",
+    val driverMobile: String = "",
+    val driverSignaturePath: String? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
 
 // ==========================================
 // Report Repeatable Item Models
@@ -127,6 +202,12 @@ data class DiagnosticProcedureItem(
     val id: String = java.util.UUID.randomUUID().toString(),
     val step: String = "",
     val result: String = ""
+)
+
+data class RepairWorkItem(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val description: String = "",
+    val completed: Boolean = true
 )
 
 data class PartItem(
@@ -237,6 +318,7 @@ data class InspectionReportEntity(
     val confirmedRootCause: String = "",
     // Section 4: Repair Work
     val repairWorksJson: String = "[]",
+    val repairWorkItemsJson: String = "",
     val partsReplacedJson: String = "[]",
     val additionalTechnicalNotes: String = "",
     // Section 5: Final Inspection
@@ -247,9 +329,12 @@ data class InspectionReportEntity(
     // Section 6: Technical Recommendations
     val technicalRecommendations: String = "",
     val similarFaultRecommendations: String = "",
-    // Section 7: Technicians & Sign-off
+    // Section 7: Technicians, Report Preparer, Workshop Manager & Snapshot Signatures
     val techniciansJson: String = "[]",
+    val preparerId: Long? = null,
     val preparedBy: String = "",
+    val preparedBySignaturePath: String? = null,
+    val managerId: Long? = null,
     val technicalSupervisor: String = "",
     val signaturePath: String? = null,
     val supervisorSignaturePath: String? = null,
@@ -294,6 +379,7 @@ data class InspectionReport(
     val measurements: String = "",
     val confirmedRootCause: String = "",
     val repairWorks: List<String> = emptyList(),
+    val repairWorkItems: List<RepairWorkItem> = emptyList(),
     val partsReplaced: List<PartItem> = emptyList(),
     val additionalTechnicalNotes: String = "",
     val finalInspectionResults: String = "",
@@ -303,7 +389,10 @@ data class InspectionReport(
     val technicalRecommendations: String = "",
     val similarFaultRecommendations: String = "",
     val technicians: List<TechnicianItem> = emptyList(),
+    val preparerId: Long? = null,
     val preparedBy: String = "",
+    val preparedBySignaturePath: String? = null,
+    val managerId: Long? = null,
     val technicalSupervisor: String = "",
     val signaturePath: String? = null,
     val supervisorSignaturePath: String? = null,
@@ -316,4 +405,10 @@ data class InspectionReport(
     fun displayCustomer(language: AppLanguage): String = localizedPair(customerNameAr, customerNameEn, language).ifBlank { customerName }
     fun displayVehicleType(language: AppLanguage): String = localizedPair(vehicleTypeNameAr, vehicleTypeNameEn, language).ifBlank { vehicleTypeName }
     fun effectiveSupervisorSignature(): String? = supervisorSignaturePath?.takeIf { it.isNotBlank() } ?: signaturePath?.takeIf { it.isNotBlank() }
+    fun completedRepairWorkDescriptions(): List<String> =
+        if (repairWorkItems.isNotEmpty()) {
+            repairWorkItems.filter { it.completed && it.description.isNotBlank() }.map { it.description.trim() }
+        } else {
+            repairWorks.filter { it.isNotBlank() }.map { it.trim() }
+        }
 }

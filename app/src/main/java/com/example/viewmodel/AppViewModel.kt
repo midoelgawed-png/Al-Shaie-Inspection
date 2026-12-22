@@ -8,20 +8,25 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppDatabase
 import com.example.data.AppLanguage
 import com.example.data.AppPreferences
+import com.example.data.CompanyInfoEntity
 import com.example.data.CustomerEntity
 import com.example.data.DuplicateCheckResult
 import com.example.data.InspectionReport
 import com.example.data.InspectionRepository
+import com.example.data.MaintenanceCardEntity
 import com.example.data.ManufacturerEntity
 import com.example.data.MasterTechnicianEntity
 import com.example.data.MediaStorageManager
+import com.example.data.ReportPreparerEntity
 import com.example.data.ThemeMode
 import com.example.data.VehicleEntity
 import com.example.data.VehicleTypeEntity
+import com.example.data.WorkshopManagerEntity
 import com.example.export.BackupManager
 import com.example.export.ExcelExporter
 import com.example.export.ParsedBackup
 import com.example.export.PdfExporter
+import com.example.export.PrintHelper
 import com.example.export.RestoreResult
 import com.example.export.ShareHelper
 import com.example.export.ShareTarget
@@ -65,6 +70,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         customerDao = database.customerDao(),
         vehicleTypeDao = database.vehicleTypeDao(),
         masterTechnicianDao = database.masterTechnicianDao(),
+        reportPreparerDao = database.reportPreparerDao(),
+        workshopManagerDao = database.workshopManagerDao(),
+        companyInfoDao = database.companyInfoDao(),
+        maintenanceCardDao = database.maintenanceCardDao(),
         vehicleDao = database.vehicleDao(),
         reportDao = database.reportDao(),
         mediaStorage = mediaStorage
@@ -90,6 +99,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val masterTechnicians: StateFlow<List<MasterTechnicianEntity>> = repository.masterTechnicians
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val reportPreparers: StateFlow<List<ReportPreparerEntity>> = repository.reportPreparers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val workshopManagers: StateFlow<List<WorkshopManagerEntity>> = repository.workshopManagers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val companyInfo: StateFlow<CompanyInfoEntity> = repository.companyInfo
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CompanyInfoEntity())
+
+    val maintenanceCards: StateFlow<List<MaintenanceCardEntity>> = repository.maintenanceCards
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Core Data StateFlows
@@ -244,6 +265,74 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveReportPreparer(item: ReportPreparerEntity) {
+        viewModelScope.launch {
+            repository.saveReportPreparer(item)
+            _messages.tryEmit(currentStrings().entrySavedMsg)
+        }
+    }
+
+    fun toggleReportPreparerActive(item: ReportPreparerEntity) {
+        viewModelScope.launch {
+            repository.saveReportPreparer(item.copy(isActive = !item.isActive))
+        }
+    }
+
+    fun tryDeleteReportPreparer(item: ReportPreparerEntity, onBlocked: (String) -> Unit) {
+        viewModelScope.launch {
+            if (repository.canDeleteReportPreparer(item.id)) {
+                repository.deleteReportPreparer(item)
+                _messages.tryEmit(currentStrings().entryDeletedMsg)
+            } else {
+                onBlocked(currentStrings().cannotDeletePersonnelLinkedMsg)
+            }
+        }
+    }
+
+    fun saveWorkshopManager(item: WorkshopManagerEntity) {
+        viewModelScope.launch {
+            repository.saveWorkshopManager(item)
+            _messages.tryEmit(currentStrings().entrySavedMsg)
+        }
+    }
+
+    fun toggleWorkshopManagerActive(item: WorkshopManagerEntity) {
+        viewModelScope.launch {
+            repository.saveWorkshopManager(item.copy(isActive = !item.isActive))
+        }
+    }
+
+    fun tryDeleteWorkshopManager(item: WorkshopManagerEntity, onBlocked: (String) -> Unit) {
+        viewModelScope.launch {
+            if (repository.canDeleteWorkshopManager(item.id)) {
+                repository.deleteWorkshopManager(item)
+                _messages.tryEmit(currentStrings().entryDeletedMsg)
+            } else {
+                onBlocked(currentStrings().cannotDeletePersonnelLinkedMsg)
+            }
+        }
+    }
+
+    // Company Info & Logo
+    fun saveCompanyInfo(info: CompanyInfoEntity) {
+        viewModelScope.launch {
+            repository.saveCompanyInfo(info)
+            _messages.tryEmit(currentStrings().companyInfoSavedMsg)
+        }
+    }
+
+    suspend fun saveLogoFromUri(uri: Uri): String? = mediaStorage.saveLogoFromUri(uri)
+    suspend fun downloadLogoFromUrl(rawUrl: String): String? = mediaStorage.downloadAndSaveLogo(rawUrl)
+
+    // Maintenance Card
+    suspend fun saveMaintenanceCard(card: MaintenanceCardEntity, showToast: Boolean = true): Long {
+        val id = repository.saveMaintenanceCard(card)
+        if (showToast) {
+            _messages.tryEmit(currentStrings().driverInfoSavedMsg)
+        }
+        return id
+    }
+
     // ==========================================
     // Vehicles
     // ==========================================
@@ -295,16 +384,73 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // Media
     suspend fun savePhotoFromUri(uri: Uri): String? = mediaStorage.saveImageFromUri(uri)
     suspend fun saveSignature(bitmap: Bitmap): String? = mediaStorage.saveSignatureBitmap(bitmap)
+    suspend fun copySignatureSnapshot(sourcePath: String?): String? {
+        if (sourcePath.isNullOrBlank()) return null
+        return mediaStorage.copyFile(sourcePath, isSignature = true)
+    }
     fun createCameraCaptureFile(): File = mediaStorage.createCameraCaptureFile()
 
-    // Exports
+    // Exports & PDF Preview
     fun resetExportState() { _exportState.value = ExportUiState.Idle }
+
+    fun generateReportPdf(
+        report: InspectionReport,
+        includePhotos: Boolean,
+        onReady: (File, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val info = repository.getCompanyInfo()
+                val file = pdfExporter.exportReportPdf(report, info, language.value, includePhotos)
+                val title = "${currentStrings().appTitle} - ${report.reportNumber}"
+                onReady(file, title)
+            }.onFailure {
+                _messages.tryEmit(currentStrings().exportFailedMsg)
+            }
+        }
+    }
+
+    fun generateMaintenanceCardPdf(
+        report: InspectionReport,
+        card: MaintenanceCardEntity,
+        onReady: (File, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                val info = repository.getCompanyInfo()
+                val file = pdfExporter.exportMaintenanceCardPdf(report, card, info, language.value)
+                val title = "${currentStrings().maintenanceCardTitle} - ${report.reportNumber}"
+                onReady(file, title)
+            }.onFailure {
+                _messages.tryEmit(currentStrings().exportFailedMsg)
+            }
+        }
+    }
+
+    fun openPdfInShareSheet(file: File, title: String) {
+        _exportState.value = ExportUiState.Ready(file, ShareHelper.MIME_PDF, title)
+    }
+
+    fun savePdfFileToUri(file: File, destinationUri: Uri) {
+        viewModelScope.launch {
+            val ok = ShareHelper.copyFileToUri(context, file, destinationUri)
+            _messages.tryEmit(if (ok) currentStrings().fileSavedMsg else currentStrings().exportFailedMsg)
+        }
+    }
+
+    fun printPdfFile(file: File, jobName: String) {
+        val ok = PrintHelper.printPdfFile(context, file, jobName)
+        if (!ok) {
+            _messages.tryEmit(currentStrings().printFailedMsg)
+        }
+    }
 
     fun exportReportPdf(report: InspectionReport, includePhotos: Boolean) {
         viewModelScope.launch {
             _exportState.value = ExportUiState.Generating
             runCatching {
-                val file = pdfExporter.exportReportPdf(report, language.value, includePhotos)
+                val info = repository.getCompanyInfo()
+                val file = pdfExporter.exportReportPdf(report, info, language.value, includePhotos)
                 val title = "${currentStrings().appTitle} - ${report.reportNumber}"
                 _exportState.value = ExportUiState.Ready(file, ShareHelper.MIME_PDF, title)
             }.onFailure {

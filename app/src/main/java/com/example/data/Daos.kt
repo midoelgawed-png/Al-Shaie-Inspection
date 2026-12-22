@@ -117,6 +117,90 @@ interface MasterTechnicianDao {
 }
 
 @Dao
+interface ReportPreparerDao {
+    @Query("SELECT * FROM report_preparers ORDER BY isActive DESC, id ASC")
+    fun observeAll(): Flow<List<ReportPreparerEntity>>
+
+    @Query("SELECT * FROM report_preparers ORDER BY id ASC")
+    suspend fun getAll(): List<ReportPreparerEntity>
+
+    @Query("SELECT COUNT(*) FROM report_preparers")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: ReportPreparerEntity): Long
+
+    @Update
+    suspend fun update(item: ReportPreparerEntity)
+
+    @Delete
+    suspend fun delete(item: ReportPreparerEntity)
+
+    @Query("DELETE FROM report_preparers")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface WorkshopManagerDao {
+    @Query("SELECT * FROM workshop_managers ORDER BY isActive DESC, id ASC")
+    fun observeAll(): Flow<List<WorkshopManagerEntity>>
+
+    @Query("SELECT * FROM workshop_managers ORDER BY id ASC")
+    suspend fun getAll(): List<WorkshopManagerEntity>
+
+    @Query("SELECT COUNT(*) FROM workshop_managers")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: WorkshopManagerEntity): Long
+
+    @Update
+    suspend fun update(item: WorkshopManagerEntity)
+
+    @Delete
+    suspend fun delete(item: WorkshopManagerEntity)
+
+    @Query("DELETE FROM workshop_managers")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface CompanyInfoDao {
+    @Query("SELECT * FROM company_info WHERE id = 1 LIMIT 1")
+    fun observe(): Flow<CompanyInfoEntity?>
+
+    @Query("SELECT * FROM company_info WHERE id = 1 LIMIT 1")
+    suspend fun get(): CompanyInfoEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(info: CompanyInfoEntity)
+}
+
+@Dao
+interface MaintenanceCardDao {
+    @Query("SELECT * FROM maintenance_cards ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<MaintenanceCardEntity>>
+
+    @Query("SELECT * FROM maintenance_cards ORDER BY updatedAt DESC")
+    suspend fun getAll(): List<MaintenanceCardEntity>
+
+    @Query("SELECT * FROM maintenance_cards WHERE reportId = :reportId LIMIT 1")
+    fun observeByReportId(reportId: Long): Flow<MaintenanceCardEntity?>
+
+    @Query("SELECT * FROM maintenance_cards WHERE reportId = :reportId LIMIT 1")
+    suspend fun getByReportId(reportId: Long): MaintenanceCardEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(card: MaintenanceCardEntity): Long
+
+    @Query("DELETE FROM maintenance_cards WHERE reportId = :reportId")
+    suspend fun deleteByReportId(reportId: Long)
+
+    @Query("DELETE FROM maintenance_cards")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface VehicleDao {
     @Query("SELECT * FROM vehicles ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<VehicleEntity>>
@@ -177,6 +261,12 @@ interface InspectionReportDao {
 
     @Query("SELECT COUNT(*) FROM inspection_reports WHERE vehicleTypeId = :typeId")
     suspend fun countByVehicleType(typeId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM inspection_reports WHERE preparerId = :preparerId")
+    suspend fun countByPreparer(preparerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM inspection_reports WHERE managerId = :managerId")
+    suspend fun countByManager(managerId: Long): Int
 
     @Query("SELECT COUNT(*) FROM inspection_reports")
     suspend fun count(): Int

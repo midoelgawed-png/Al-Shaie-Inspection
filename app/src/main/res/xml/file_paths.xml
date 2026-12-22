@@ -2,6 +2,7 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="internal_photos" path="photos/" />
     <files-path name="internal_signatures" path="signatures/" />
+    <files-path name="internal_logos" path="logos/" />
     <cache-path name="shared_exports" path="exports/" />
     <cache-path name="camera_captures" path="camera/" />
 </paths>
