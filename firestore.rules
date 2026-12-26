@@ -1,0 +1,1297 @@
+rules_version = '2';
+
+// =============================================================================
+// Al-Shaie Inspection (`al-shaie-inspection`) - Phase 0.1 Hardened Security Rules
+// STATUS: REVIEWED DRAFT — DO NOT PUBLISH UNTIL PHASE 1–6 CLIENT MIGRATION
+//         IS COMPLETE. VERIFIED LOCALLY WITH FIRESTORE EMULATOR (`firestore.test.js`).
+//
+// Spark Plan Compatibility:
+// - Zero Firebase Storage dependencies
+// - Zero Firebase Cloud Functions dependencies
+// - Media hosted externally via Cloudflare Worker (`al-shaie-image-api`) signed
+//   Cloudinary uploads; Firestore accepts ONLY HTTPS URLs + Cloudinary public IDs.
+// - Atomic report numbering enforced with `/counters/{companyId}` + immutable
+//   uniqueness lock `/reportNumbers/{companyId}_{reportNumber}` via `getAfter()`.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Global default-deny safety net
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Lean Primitive & Media Validators (tuned well under 1,000 CEL exprs)
+    // -------------------------------------------------------------------------
+    function isId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_\\-]{1,128}$');
+    }
+
+    function oi(v) {
+      return v == '' || isId(v);
+    }
+
+    function optId(d, k) {
+      return oi(d.get(k, ''));
+    }
+
+    function isTs(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStr(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
+    function os(v, maxLen) {
+      return v is string && v.size() <= maxLen;
+    }
+
+    function optStr(d, k, maxLen) {
+      return os(d.get(k, ''), maxLen);
+    }
+
+    function optBool(d, k) {
+      return d.get(k, false) is bool;
+    }
+
+    function optNum(d, k) {
+      let v = d.get(k, 0);
+      return (v is int || v is float) && v >= 0;
+    }
+
+    // Strictly HTTPS URLs; blocks http://, data: (Base64), file://, content://, local paths.
+    function isHttpsUrl(url) {
+      return url is string && url.size() <= 1000 && url.matches('^https://[^\\s]{2,}$');
+    }
+
+    function ou(v) {
+      return v == '' || isHttpsUrl(v);
+    }
+
+    function optUrl(d, k) {
+      return ou(d.get(k, ''));
+    }
+
+    // Single full-string-anchored RE2 regex: blocks `..`, leading `/`, trailing `/`, `//`, spaces.
+    function isPublicId(pid) {
+      return pid is string
+        && pid.size() <= 255
+        && pid.matches('^[a-zA-Z0-9_\\-]+([./][a-zA-Z0-9_\\-]+)*$');
+    }
+
+    function op(v) {
+      return v == '' || isPublicId(v);
+    }
+
+    function optPid(d, k) {
+      return op(d.get(k, ''));
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Bounded Native Array / Map Validators
+    //    Caps mirrored 1:1 in `CloudReportLimits` (`CloudModels.kt`).
+    //    Right-sized so a 100%-full worst-case report (all arrays populated +
+    //    atomic counter & reportNumbers lock) stays safely under Firestore's
+    //    1,000-expression evaluation limit on Spark Plan.
+    // -------------------------------------------------------------------------
+    function validUidList(listVal) {
+      return listVal is list
+        && listVal.size() <= 6
+        && (listVal.size() < 1 || isId(listVal[0]))
+        && (listVal.size() < 2 || isId(listVal[1]))
+        && (listVal.size() < 3 || isId(listVal[2]))
+        && (listVal.size() < 4 || isId(listVal[3]))
+        && (listVal.size() < 5 || isId(listVal[4]))
+        && (listVal.size() < 6 || isId(listVal[5]));
+    }
+
+    function optUidList(d, k) {
+      return validUidList(d.get(k, []));
+    }
+
+    function validFault(m) {
+      return m is map && m.size() == 3
+        && m.id is string && m.id.size() > 0 && m.id.size() <= 128
+        && m.code is string && m.code.size() <= 64
+        && m.description is string && m.description.size() <= 1000;
+    }
+
+    function optFaultList(d) {
+      let l = d.get('faultCodes', []);
+      return l is list && l.size() <= 6
+        && (l.size() < 1 || validFault(l[0]))
+        && (l.size() < 2 || validFault(l[1]))
+        && (l.size() < 3 || validFault(l[2]))
+        && (l.size() < 4 || validFault(l[3]))
+        && (l.size() < 5 || validFault(l[4]))
+        && (l.size() < 6 || validFault(l[5]));
+    }
+
+    function validDiag(m) {
+      return m is map && m.size() == 3
+        && m.id is string && m.id.size() > 0 && m.id.size() <= 128
+        && m.step is string && m.step.size() <= 1000
+        && m.result is string && m.result.size() <= 1000;
+    }
+
+    function optDiagList(d) {
+      let l = d.get('diagnosticProcedures', []);
+      return l is list && l.size() <= 6
+        && (l.size() < 1 || validDiag(l[0]))
+        && (l.size() < 2 || validDiag(l[1]))
+        && (l.size() < 3 || validDiag(l[2]))
+        && (l.size() < 4 || validDiag(l[3]))
+        && (l.size() < 5 || validDiag(l[4]))
+        && (l.size() < 6 || validDiag(l[5]));
+    }
+
+    function validRepairItem(m) {
+      return m is map && m.size() == 3
+        && m.id is string && m.id.size() > 0 && m.id.size() <= 128
+        && m.description is string && m.description.size() <= 1000
+        && m.completed is bool;
+    }
+
+    function optRepairItemList(d) {
+      let l = d.get('repairWorkItems', []);
+      return l is list && l.size() <= 8
+        && (l.size() < 1 || validRepairItem(l[0]))
+        && (l.size() < 2 || validRepairItem(l[1]))
+        && (l.size() < 3 || validRepairItem(l[2]))
+        && (l.size() < 4 || validRepairItem(l[3]))
+        && (l.size() < 5 || validRepairItem(l[4]))
+        && (l.size() < 6 || validRepairItem(l[5]))
+        && (l.size() < 7 || validRepairItem(l[6]))
+        && (l.size() < 8 || validRepairItem(l[7]));
+    }
+
+    function optLegacyRepairs(d) {
+      let l = d.get('repairWorks', []);
+      return l is list && l.size() <= 8
+        && (l.size() < 1 || (l[0] is string && l[0].size() <= 1000))
+        && (l.size() < 2 || (l[1] is string && l[1].size() <= 1000))
+        && (l.size() < 3 || (l[2] is string && l[2].size() <= 1000))
+        && (l.size() < 4 || (l[3] is string && l[3].size() <= 1000))
+        && (l.size() < 5 || (l[4] is string && l[4].size() <= 1000))
+        && (l.size() < 6 || (l[5] is string && l[5].size() <= 1000))
+        && (l.size() < 7 || (l[6] is string && l[6].size() <= 1000))
+        && (l.size() < 8 || (l[7] is string && l[7].size() <= 1000));
+    }
+
+    function validPart(m) {
+      return m is map && m.size() == 4
+        && m.id is string && m.id.size() > 0 && m.id.size() <= 128
+        && m.name is string && m.name.size() <= 300
+        && m.partNumber is string && m.partNumber.size() <= 100
+        && m.quantity is string && m.quantity.size() <= 40;
+    }
+
+    function optPartList(d) {
+      let l = d.get('partsReplaced', []);
+      return l is list && l.size() <= 8
+        && (l.size() < 1 || validPart(l[0]))
+        && (l.size() < 2 || validPart(l[1]))
+        && (l.size() < 3 || validPart(l[2]))
+        && (l.size() < 4 || validPart(l[3]))
+        && (l.size() < 5 || validPart(l[4]))
+        && (l.size() < 6 || validPart(l[5]))
+        && (l.size() < 7 || validPart(l[6]))
+        && (l.size() < 8 || validPart(l[7]));
+    }
+
+    function validTech(m) {
+      return m is map && m.size() == 8
+        && m.id is string && m.id.size() > 0 && m.id.size() <= 128
+        && (m.masterTechnicianId == '' || isId(m.masterTechnicianId))
+        && os(m.nameAr, 200) && os(m.nameEn, 200)
+        && os(m.jobTitleAr, 150) && os(m.jobTitleEn, 150)
+        && (m.signatureUrl == '' || isHttpsUrl(m.signatureUrl))
+        && (m.signaturePublicId == '' || isPublicId(m.signaturePublicId));
+    }
+
+    function optTechList(d) {
+      let l = d.get('technicians', []);
+      return l is list && l.size() <= 4
+        && (l.size() < 1 || validTech(l[0]))
+        && (l.size() < 2 || validTech(l[1]))
+        && (l.size() < 3 || validTech(l[2]))
+        && (l.size() < 4 || validTech(l[3]));
+    }
+
+    function validPhoto(m) {
+      return m is map && m.size() == 6
+        && m.id is string && m.id.size() > 0 && m.id.size() <= 128
+        && isHttpsUrl(m.url)
+        && isPublicId(m.publicId)
+        && m.caption is string && m.caption.size() <= 500
+        && m.category in ['DAMAGED', 'SCANNER', 'GENERAL']
+        && m.addedAt is int && m.addedAt >= 0;
+    }
+
+    function optPhotoList(d) {
+      let l = d.get('photos', []);
+      return l is list && l.size() <= 6
+        && (l.size() < 1 || validPhoto(l[0]))
+        && (l.size() < 2 || validPhoto(l[1]))
+        && (l.size() < 3 || validPhoto(l[2]))
+        && (l.size() < 4 || validPhoto(l[3]))
+        && (l.size() < 5 || validPhoto(l[4]))
+        && (l.size() < 6 || validPhoto(l[5]));
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Single-Lookup RBAC & Company Isolation Helpers
+    //    Source of truth: /users/{request.auth.uid}
+    // -------------------------------------------------------------------------
+    function isAllowedRole(r) {
+      return r in [
+        'system_admin', 'general_manager', 'workshop_manager',
+        'accountant', 'maintenance_supervisor', 'technician'
+      ];
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function loadUser() {
+      return get(userPath()).data;
+    }
+
+    function hasUserDoc() {
+      return request.auth != null && exists(userPath());
+    }
+
+    function isActiveUser(u) {
+      return u.get('active', false) == true
+        && u.get('companyId', '') is string
+        && u.get('companyId', '').size() > 0
+        && u.get('companyId', '').size() <= 128
+        && isAllowedRole(u.get('role', ''));
+    }
+
+    function signedInActive() {
+      return hasUserDoc() && isActiveUser(loadUser());
+    }
+
+    function activeSameCo(companyId) {
+      return hasUserDoc()
+        && companyId is string
+        && isActiveUser(loadUser())
+        && loadUser().companyId == companyId;
+    }
+
+    function activeRoleSameCo(roles, companyId) {
+      return hasUserDoc()
+        && companyId is string
+        && isActiveUser(loadUser())
+        && (loadUser().role in roles)
+        && loadUser().companyId == companyId;
+    }
+
+    function isOpsReaderRole(r) {
+      return r in ['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'accountant'];
+    }
+
+    function isReportCreatorRole(r) {
+      return r in ['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'technician'];
+    }
+
+    function isSameCompanyReport(reportId, companyId) {
+      let rPath = /databases/$(database)/documents/inspectionReports/$(reportId);
+      return exists(rPath) && get(rPath).data.companyId == companyId;
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. Atomic Sequential Report Numbering Helpers (Spark Plan Safe)
+    // -------------------------------------------------------------------------
+    function isValidYearBound(y) {
+      return y is int && y >= request.time.year() - 1 && y <= request.time.year() + 1;
+    }
+
+    function matchesReportNumberFormat(num, year, seq) {
+      return num is string
+        && num.matches('^ASC-' + string(year) + '-0*' + string(seq) + '$')
+        && (
+          (seq < 1000000 && num.size() == 15)
+          || (seq >= 1000000 && num.size() == 9 + string(seq).size())
+        );
+    }
+
+    function counterMatchesTransition(cPath, cAfter, companyId) {
+      return cAfter.companyId == companyId
+        && cAfter.updatedBy == request.auth.uid
+        && cAfter.currentYear is int
+        && cAfter.currentYear >= request.time.year() - 1
+        && cAfter.currentYear <= request.time.year() + 1
+        && (
+          (!exists(cPath) && cAfter.lastReportSequence == 1)
+          || (
+            exists(cPath) && (
+              (cAfter.currentYear == get(cPath).data.currentYear
+                && cAfter.lastReportSequence == get(cPath).data.lastReportSequence + 1)
+              || (cAfter.currentYear > get(cPath).data.currentYear
+                && cAfter.lastReportSequence == 1)
+            )
+          )
+        );
+    }
+
+    function hasValidAtomicNumberAllocation(docId, d) {
+      let cPath = /databases/$(database)/documents/counters/$(d.companyId);
+      let cAfter = getAfter(cPath).data;
+      let lockPath = /databases/$(database)/documents/reportNumbers/$(d.companyId + '_' + d.reportNumber);
+      let lAfter = getAfter(lockPath).data;
+      return existsAfter(cPath)
+        && counterMatchesTransition(cPath, cAfter, d.companyId)
+        && matchesReportNumberFormat(d.reportNumber, cAfter.currentYear, cAfter.lastReportSequence)
+        && !exists(lockPath)
+        && existsAfter(lockPath)
+        && lAfter.reportId == docId
+        && lAfter.companyId == d.companyId
+        && lAfter.reportNumber == d.reportNumber;
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Entity Schema Validators
+    // -------------------------------------------------------------------------
+    function validUserProfile(d) {
+      return d.keys().hasAll(['email', 'displayName', 'providerId', 'role', 'active', 'companyId', 'createdAt', 'lastLoginAt'])
+        && d.keys().hasOnly(['email', 'displayName', 'providerId', 'role', 'active', 'companyId', 'createdAt', 'lastLoginAt'])
+        && isStr(d.email, 0, 254)
+        && isStr(d.displayName, 0, 120)
+        && isStr(d.providerId, 1, 64)
+        && isAllowedRole(d.role)
+        && d.active is bool
+        && isStr(d.companyId, 0, 128)
+        && (d.companyId == '' || isId(d.companyId))
+        && isTs(d.createdAt)
+        && isTs(d.lastLoginAt);
+    }
+
+    function validCompanyDoc(d) {
+      return d.keys().hasAll(['nameAr', 'nameEn', 'active', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['nameAr', 'nameEn', 'active', 'createdAt', 'updatedAt'])
+        && isStr(d.nameAr, 1, 200) && isStr(d.nameEn, 1, 200)
+        && d.active is bool && isTs(d.createdAt) && isTs(d.updatedAt);
+    }
+
+    function validCounter(d) {
+      return d.keys().hasAll(['companyId', 'currentYear', 'lastReportSequence', 'updatedBy', 'updatedAt'])
+        && d.keys().hasOnly(['companyId', 'currentYear', 'lastReportSequence', 'updatedBy', 'updatedAt'])
+        && isId(d.companyId)
+        && isValidYearBound(d.currentYear)
+        && d.lastReportSequence is int && d.lastReportSequence >= 1 && d.lastReportSequence <= 999999999
+        && isId(d.updatedBy) && isTs(d.updatedAt);
+    }
+
+    function validReportNumberLock(lockId, d) {
+      return d.keys().hasAll(['companyId', 'reportNumber', 'reportId', 'year', 'sequence', 'createdBy', 'createdAt'])
+        && d.keys().hasOnly(['companyId', 'reportNumber', 'reportId', 'year', 'sequence', 'createdBy', 'createdAt'])
+        && isId(d.companyId)
+        && isStr(d.reportNumber, 1, 64)
+        && lockId == d.companyId + '_' + d.reportNumber
+        && isId(d.reportId)
+        && isValidYearBound(d.year)
+        && d.sequence is int && d.sequence >= 1 && d.sequence <= 999999999
+        && matchesReportNumberFormat(d.reportNumber, d.year, d.sequence)
+        && d.createdBy == request.auth.uid
+        && isTs(d.createdAt);
+    }
+
+    function validCompanyInfo(d) {
+      return d.keys().hasAll(['companyId', 'nameAr', 'nameEn', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'companyId', 'logoUrl', 'logoPublicId',
+          'nameEn', 'descriptionEn', 'crNumberEn', 'vatNumberEn',
+          'nameAr', 'descriptionAr', 'crNumberAr', 'vatNumberAr',
+          'addressAr', 'phoneAr', 'mobileAr', 'emailAr', 'socialHandleAr',
+          'addressEn', 'phoneEn', 'mobileEn', 'emailEn', 'socialHandleEn',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isId(d.companyId)
+        && optUrl(d, 'logoUrl') && optPid(d, 'logoPublicId')
+        && isStr(d.nameEn, 1, 200) && optStr(d, 'descriptionEn', 300)
+        && optStr(d, 'crNumberEn', 64) && optStr(d, 'vatNumberEn', 64)
+        && isStr(d.nameAr, 1, 200) && optStr(d, 'descriptionAr', 300)
+        && optStr(d, 'crNumberAr', 64) && optStr(d, 'vatNumberAr', 64)
+        && optStr(d, 'addressAr', 500) && optStr(d, 'phoneAr', 50)
+        && optStr(d, 'mobileAr', 50) && optStr(d, 'emailAr', 254) && optStr(d, 'socialHandleAr', 120)
+        && optStr(d, 'addressEn', 500) && optStr(d, 'phoneEn', 50)
+        && optStr(d, 'mobileEn', 50) && optStr(d, 'emailEn', 254) && optStr(d, 'socialHandleEn', 120)
+        && isId(d.updatedBy) && isTs(d.createdAt) && isTs(d.updatedAt);
+    }
+
+    function validMasterEntry(d) {
+      return d.keys().hasAll(['companyId', 'nameAr', 'nameEn', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'companyId', 'nameAr', 'nameEn', 'jobTitleAr', 'jobTitleEn',
+          'active', 'isDefault', 'signatureUrl', 'signaturePublicId',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isId(d.companyId)
+        && isStr(d.nameAr, 1, 200) && isStr(d.nameEn, 1, 200)
+        && optStr(d, 'jobTitleAr', 150) && optStr(d, 'jobTitleEn', 150)
+        && d.active is bool && optBool(d, 'isDefault')
+        && optUrl(d, 'signatureUrl') && optPid(d, 'signaturePublicId')
+        && isId(d.createdBy) && optId(d, 'updatedBy')
+        && isTs(d.createdAt) && isTs(d.updatedAt);
+    }
+
+    function validVehicle(d) {
+      return d.keys().hasAll(['companyId', 'plateNumber', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'companyId', 'manufacturerId', 'makeAr', 'makeEn', 'model', 'year',
+          'plateNumber', 'plateNumberNormalized', 'vin', 'vinNormalized',
+          'odometerReading', 'customerId', 'customerNameAr', 'customerNameEn',
+          'vehicleTypeId', 'vehicleTypeNameAr', 'vehicleTypeNameEn',
+          'additionalNotes', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isId(d.companyId)
+        && optId(d, 'manufacturerId') && optStr(d, 'makeAr', 150) && optStr(d, 'makeEn', 150)
+        && optStr(d, 'model', 150) && optStr(d, 'year', 16)
+        && isStr(d.plateNumber, 1, 40) && optStr(d, 'plateNumberNormalized', 40)
+        && optStr(d, 'vin', 40) && optStr(d, 'vinNormalized', 40)
+        && optStr(d, 'odometerReading', 40)
+        && optId(d, 'customerId') && optStr(d, 'customerNameAr', 200) && optStr(d, 'customerNameEn', 200)
+        && optId(d, 'vehicleTypeId') && optStr(d, 'vehicleTypeNameAr', 150) && optStr(d, 'vehicleTypeNameEn', 150)
+        && optStr(d, 'additionalNotes', 2000)
+        && isId(d.createdBy) && optId(d, 'updatedBy')
+        && isTs(d.createdAt) && isTs(d.updatedAt);
+    }
+
+    function reportKeysValid(d) {
+      return d.keys().hasAll([
+          'companyId', 'reportNumber', 'plateNumber',
+          'reportLanguage', 'faultResolvedStatus', 'status',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'companyId', 'reportNumber',
+          'vehicleId', 'manufacturerId', 'makeAr', 'makeEn',
+          'vehicleModel', 'vehicleYear', 'plateNumber', 'vin', 'odometerReading',
+          'customerId', 'customerNameAr', 'customerNameEn',
+          'vehicleTypeId', 'vehicleTypeNameAr', 'vehicleTypeNameEn',
+          'dateOfRepair', 'workOrderNumber', 'quotationNumber',
+          'customerComplaint', 'initialSymptoms', 'vehicleConditionOnArrival',
+          'faultCodes', 'diagnosticProcedures',
+          'actualTestResults', 'measurements', 'confirmedRootCause',
+          'repairWorks', 'repairWorkItems', 'partsReplaced', 'additionalTechnicalNotes',
+          'finalInspectionResults', 'operationalTest', 'roadTestResults', 'faultResolvedStatus',
+          'technicalRecommendations', 'similarFaultRecommendations',
+          'technicians',
+          'preparerId', 'preparedBy', 'preparedBySignatureUrl', 'preparedBySignaturePublicId',
+          'managerId', 'technicalSupervisor', 'supervisorSignatureUrl', 'supervisorSignaturePublicId',
+          'photos',
+          'reportLanguage', 'status', 'assignedTechnicianUids',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ]);
+    }
+
+    // On `create`, stay safely under Firestore's 1,000-expression limit alongside
+    // `reportKeysValid` + `hasValidAtomicNumberAllocation` + RBAC checks:
+    // - Strictly validate all security/auth/enum/ID/timestamp/signature fields.
+    // - Require repeating arrays to be empty on `create` so NO unvalidated element
+    //   (e.g., Base64 or traversal publicId) can bypass validation. Clients populate
+    //   each section via `update`, where `validReportArraysAffected` deeply validates
+    //   every element.
+    function validReportScalarsCreate(d) {
+      return isId(d.companyId)
+        && d.reportNumber is string && d.reportNumber.size() >= 1 && d.reportNumber.size() <= 64
+        && d.plateNumber is string && d.plateNumber.size() >= 1 && d.plateNumber.size() <= 40
+        && d.faultResolvedStatus in ['YES', 'NO', 'PARTIALLY', 'PENDING']
+        && d.reportLanguage in ['ar', 'en']
+        && d.status in ['draft', 'open', 'in_progress']
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && d.updatedAt is timestamp && d.updatedAt <= request.time
+        && (!('preparerId' in d) || d.preparerId == '' || isId(d.preparerId))
+        && (!('managerId' in d) || d.managerId == '' || isId(d.managerId))
+        && (!('preparedBySignatureUrl' in d) || d.preparedBySignatureUrl == '' || isHttpsUrl(d.preparedBySignatureUrl))
+        && (!('preparedBySignaturePublicId' in d) || d.preparedBySignaturePublicId == '' || isPublicId(d.preparedBySignaturePublicId))
+        && (!('supervisorSignatureUrl' in d) || d.supervisorSignatureUrl == '' || isHttpsUrl(d.supervisorSignatureUrl))
+        && (!('supervisorSignaturePublicId' in d) || d.supervisorSignaturePublicId == '' || isPublicId(d.supervisorSignaturePublicId));
+    }
+
+    function validReportArraysCreate(d) {
+      return (!('faultCodes' in d) || (d.faultCodes is list && d.faultCodes.size() == 0))
+        && (!('diagnosticProcedures' in d) || (d.diagnosticProcedures is list && d.diagnosticProcedures.size() == 0))
+        && (!('repairWorks' in d) || (d.repairWorks is list && d.repairWorks.size() == 0))
+        && (!('repairWorkItems' in d) || (d.repairWorkItems is list && d.repairWorkItems.size() == 0))
+        && (!('partsReplaced' in d) || (d.partsReplaced is list && d.partsReplaced.size() == 0))
+        && (!('technicians' in d) || (d.technicians is list && d.technicians.size() == 0))
+        && (!('photos' in d) || (d.photos is list && d.photos.size() == 0))
+        && (!('assignedTechnicianUids' in d) || validUidList(d.assignedTechnicianUids));
+    }
+
+    function validReportScalarsAffected(d, a) {
+      return (!('vehicleId' in a) || d.vehicleId == '' || isId(d.vehicleId))
+        && (!('manufacturerId' in a) || d.manufacturerId == '' || isId(d.manufacturerId))
+        && (!('customerId' in a) || d.customerId == '' || isId(d.customerId))
+        && (!('vehicleTypeId' in a) || d.vehicleTypeId == '' || isId(d.vehicleTypeId))
+        && (!('plateNumber' in a) || (d.plateNumber is string && d.plateNumber.size() >= 1 && d.plateNumber.size() <= 40))
+        && (!('makeAr' in a) || os(d.makeAr, 150))
+        && (!('makeEn' in a) || os(d.makeEn, 150))
+        && (!('vehicleModel' in a) || os(d.vehicleModel, 150))
+        && (!('vehicleYear' in a) || os(d.vehicleYear, 16))
+        && (!('vin' in a) || os(d.vin, 40))
+        && (!('odometerReading' in a) || os(d.odometerReading, 40))
+        && (!('customerNameAr' in a) || os(d.customerNameAr, 200))
+        && (!('customerNameEn' in a) || os(d.customerNameEn, 200))
+        && (!('vehicleTypeNameAr' in a) || os(d.vehicleTypeNameAr, 150))
+        && (!('vehicleTypeNameEn' in a) || os(d.vehicleTypeNameEn, 150))
+        && (!('dateOfRepair' in a) || os(d.dateOfRepair, 40))
+        && (!('workOrderNumber' in a) || os(d.workOrderNumber, 64))
+        && (!('quotationNumber' in a) || os(d.quotationNumber, 64))
+        && (!('customerComplaint' in a) || os(d.customerComplaint, 4000))
+        && (!('initialSymptoms' in a) || os(d.initialSymptoms, 4000))
+        && (!('vehicleConditionOnArrival' in a) || os(d.vehicleConditionOnArrival, 4000))
+        && (!('actualTestResults' in a) || os(d.actualTestResults, 4000))
+        && (!('measurements' in a) || os(d.measurements, 4000))
+        && (!('confirmedRootCause' in a) || os(d.confirmedRootCause, 4000))
+        && (!('additionalTechnicalNotes' in a) || os(d.additionalTechnicalNotes, 4000))
+        && (!('finalInspectionResults' in a) || os(d.finalInspectionResults, 4000))
+        && (!('operationalTest' in a) || os(d.operationalTest, 4000))
+        && (!('roadTestResults' in a) || os(d.roadTestResults, 4000))
+        && (!('technicalRecommendations' in a) || os(d.technicalRecommendations, 4000))
+        && (!('similarFaultRecommendations' in a) || os(d.similarFaultRecommendations, 4000))
+        && (!('preparerId' in a) || d.preparerId == '' || isId(d.preparerId))
+        && (!('preparedBy' in a) || os(d.preparedBy, 200))
+        && (!('preparedBySignatureUrl' in a) || d.preparedBySignatureUrl == '' || isHttpsUrl(d.preparedBySignatureUrl))
+        && (!('preparedBySignaturePublicId' in a) || d.preparedBySignaturePublicId == '' || isPublicId(d.preparedBySignaturePublicId))
+        && (!('managerId' in a) || d.managerId == '' || isId(d.managerId))
+        && (!('technicalSupervisor' in a) || os(d.technicalSupervisor, 200))
+        && (!('supervisorSignatureUrl' in a) || d.supervisorSignatureUrl == '' || isHttpsUrl(d.supervisorSignatureUrl))
+        && (!('supervisorSignaturePublicId' in a) || d.supervisorSignaturePublicId == '' || isPublicId(d.supervisorSignaturePublicId))
+        && d.faultResolvedStatus in ['YES', 'NO', 'PARTIALLY', 'PENDING']
+        && d.reportLanguage in ['ar', 'en']
+        && d.status in ['draft', 'open', 'in_progress', 'pending_approval', 'approved', 'closed']
+        && d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function validReportArraysAffected(d, affected) {
+      return (!('faultCodes' in affected) || optFaultList(d))
+        && (!('diagnosticProcedures' in affected) || optDiagList(d))
+        && (!('repairWorks' in affected) || optLegacyRepairs(d))
+        && (!('repairWorkItems' in affected) || optRepairItemList(d))
+        && (!('partsReplaced' in affected) || optPartList(d))
+        && (!('technicians' in affected) || optTechList(d))
+        && (!('photos' in affected) || optPhotoList(d))
+        && (!('assignedTechnicianUids' in affected) || optUidList(d, 'assignedTechnicianUids'));
+    }
+
+    function validMaintenanceCard(d) {
+      return d.keys().hasAll(['companyId', 'reportId', 'status', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'companyId', 'reportId', 'reportNumber', 'plateNumber',
+          'driverName', 'driverMobile',
+          'driverSignatureUrl', 'driverSignaturePublicId',
+          'status', 'assignedTechnicianUids',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isId(d.companyId) && isId(d.reportId)
+        && optStr(d, 'reportNumber', 64) && optStr(d, 'plateNumber', 40)
+        && optStr(d, 'driverName', 200) && optStr(d, 'driverMobile', 40)
+        && optUrl(d, 'driverSignatureUrl') && optPid(d, 'driverSignaturePublicId')
+        && d.status in ['draft', 'open', 'in_progress', 'pending_approval', 'approved', 'closed']
+        && optUidList(d, 'assignedTechnicianUids')
+        && isId(d.createdBy) && isId(d.updatedBy) && isTs(d.createdAt) && isTs(d.updatedAt);
+    }
+
+    function validFinancialDoc(d) {
+      return d.keys().hasAll([
+          'companyId', 'documentNumber', 'customerId', 'status',
+          'totalAmount', 'currency', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'companyId', 'documentNumber', 'reportId', 'customerId',
+          'customerNameAr', 'customerNameEn', 'status',
+          'subtotalAmount', 'taxAmount', 'totalAmount', 'currency',
+          'notes', 'issuedDate', 'dueDate',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isId(d.companyId) && isStr(d.documentNumber, 1, 64)
+        && optId(d, 'reportId') && isId(d.customerId)
+        && optStr(d, 'customerNameAr', 200) && optStr(d, 'customerNameEn', 200)
+        && d.status in ['draft', 'sent', 'approved', 'paid', 'cancelled', 'locked']
+        && optNum(d, 'subtotalAmount') && optNum(d, 'taxAmount')
+        && (d.totalAmount is int || d.totalAmount is float) && d.totalAmount >= 0
+        && isStr(d.currency, 3, 8)
+        && optStr(d, 'notes', 2000) && optStr(d, 'issuedDate', 40) && optStr(d, 'dueDate', 40)
+        && isId(d.createdBy) && isId(d.updatedBy) && isTs(d.createdAt) && isTs(d.updatedAt);
+    }
+
+    function validAuditLog(d) {
+      return d.keys().hasAll(['companyId', 'actorUid', 'action', 'targetCollection', 'targetId', 'createdAt'])
+        && d.keys().hasOnly(['companyId', 'actorUid', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt'])
+        && isId(d.companyId) && isId(d.actorUid)
+        && isStr(d.action, 1, 64) && isStr(d.targetCollection, 1, 64)
+        && isId(d.targetId) && optStr(d, 'summary', 500) && isTs(d.createdAt);
+    }
+
+    // Role-based creation restrictions on protected approval/commercial fields
+    function techAllowedCreateFields(d) {
+      return d.get('workOrderNumber', '') == ''
+        && d.get('quotationNumber', '') == ''
+        && d.get('preparerId', '') == ''
+        && d.get('preparedBy', '') == ''
+        && d.get('preparedBySignatureUrl', '') == ''
+        && d.get('preparedBySignaturePublicId', '') == ''
+        && d.get('managerId', '') == ''
+        && d.get('technicalSupervisor', '') == ''
+        && d.get('supervisorSignatureUrl', '') == ''
+        && d.get('supervisorSignaturePublicId', '') == ''
+        && d.get('assignedTechnicianUids', []).size() <= 1
+        && (d.get('assignedTechnicianUids', []).size() == 0
+          || d.get('assignedTechnicianUids', [])[0] == request.auth.uid);
+    }
+
+    function supAllowedCreateFields(d) {
+      return d.get('workOrderNumber', '') == ''
+        && d.get('quotationNumber', '') == ''
+        && d.get('managerId', '') == ''
+        && d.get('technicalSupervisor', '') == ''
+        && d.get('supervisorSignatureUrl', '') == ''
+        && d.get('supervisorSignaturePublicId', '') == '';
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Shared Master-Data Helpers (6 collections)
+    // -------------------------------------------------------------------------
+    function canCreateMaster() {
+      let d = request.resource.data;
+      return activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager'], d.companyId)
+        && validMasterEntry(d)
+        && d.createdBy == request.auth.uid
+        && (!('updatedBy' in d) || d.updatedBy == request.auth.uid);
+    }
+
+    function canUpdateMaster() {
+      let d = request.resource.data;
+      let e = resource.data;
+      return activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager'], e.companyId)
+        && validMasterEntry(d)
+        && d.companyId == e.companyId
+        && d.createdBy == e.createdBy
+        && d.createdAt == e.createdAt
+        && (!('updatedBy' in d) || d.updatedBy == request.auth.uid)
+        && d.diff(e).affectedKeys().hasOnly([
+          'nameAr', 'nameEn', 'jobTitleAr', 'jobTitleEn',
+          'active', 'signatureUrl', 'signaturePublicId', 'updatedBy', 'updatedAt'
+        ]);
+    }
+
+    function canDeleteMaster() {
+      return activeRoleSameCo(['system_admin', 'general_manager'], resource.data.companyId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. User Profiles (PII protected; explicit UID-based onboarding)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isId(userId) && request.auth != null && (
+        request.auth.uid == userId
+        || activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager'], resource.data.companyId)
+      );
+
+      allow list: if activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager'], resource.data.companyId);
+
+      allow create: if isId(userId)
+        && request.auth != null && request.auth.uid == userId
+        && validUserProfile(request.resource.data)
+        && request.resource.data.role == 'technician'
+        && request.resource.data.active == false
+        && request.resource.data.companyId == ''
+        && (!('email' in request.auth.token) || request.resource.data.email == request.auth.token.email);
+
+      allow update: if isId(userId) && request.auth != null
+        && validUserProfile(request.resource.data)
+        && (
+          // Action 1: Owner updates own non-privileged fields only
+          (
+            request.auth.uid == userId
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.active == resource.data.active
+            && request.resource.data.companyId == resource.data.companyId
+            && request.resource.data.providerId == resource.data.providerId
+            && request.resource.data.createdAt == resource.data.createdAt
+            && (
+              request.resource.data.email == resource.data.email
+              || (request.auth.token.email_verified == true && request.resource.data.email == request.auth.token.email)
+            )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'email', 'lastLoginAt'])
+          )
+          // Action 2: System Admin manages own-company members OR activates pending unassigned UID
+          || (
+            exists(userPath())
+            && isActiveUser(loadUser())
+            && loadUser().role == 'system_admin'
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.providerId == resource.data.providerId
+            && request.resource.data.email == resource.data.email
+            && (
+              resource.data.companyId == loadUser().companyId
+              || (resource.data.companyId == '' && resource.data.active == false)
+            )
+            && request.resource.data.companyId == loadUser().companyId
+            && (userId != request.auth.uid || (request.resource.data.role == 'system_admin' && request.resource.data.active == true))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'role', 'active', 'companyId'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. Companies (Tenant Registry)
+    // -------------------------------------------------------------------------
+    match /companies/{companyId} {
+      allow get: if isId(companyId) && activeSameCo(companyId);
+      allow list: if false;
+      allow create: if false;
+      allow update: if isId(companyId)
+        && activeRoleSameCo(['system_admin'], companyId)
+        && validCompanyDoc(request.resource.data)
+        && request.resource.data.active == resource.data.active
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nameAr', 'nameEn', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Atomic Per-Company Sequential Report Counters (`/counters/{companyId}`)
+    // -------------------------------------------------------------------------
+    match /counters/{companyId} {
+      allow get: if isId(companyId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'technician'], companyId);
+      allow list: if false;
+
+      allow create: if isId(companyId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'technician'], companyId)
+        && validCounter(request.resource.data)
+        && request.resource.data.companyId == companyId
+        && request.resource.data.lastReportSequence == 1
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      allow update: if isId(companyId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'technician'], companyId)
+        && validCounter(request.resource.data)
+        && request.resource.data.companyId == resource.data.companyId
+        && request.resource.data.companyId == companyId
+        && request.resource.data.updatedBy == request.auth.uid
+        && (
+          (request.resource.data.currentYear == resource.data.currentYear
+            && request.resource.data.lastReportSequence == resource.data.lastReportSequence + 1)
+          || (request.resource.data.currentYear > resource.data.currentYear
+            && request.resource.data.lastReportSequence == 1)
+        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'currentYear', 'lastReportSequence', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Immutable Report Number Uniqueness Locks (`/reportNumbers/{companyId}_{reportNumber}`)
+    //     Prevents duplicate or forged report numbers on Spark Plan without Cloud Functions.
+    // -------------------------------------------------------------------------
+    match /reportNumbers/{lockId} {
+      allow get: if isId(lockId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'accountant'], resource.data.companyId);
+      allow list: if false;
+
+      allow create: if isId(lockId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'technician'], request.resource.data.companyId)
+        && validReportNumberLock(lockId, request.resource.data)
+        && existsAfter(/databases/$(database)/documents/counters/$(request.resource.data.companyId))
+        && getAfter(/databases/$(database)/documents/counters/$(request.resource.data.companyId)).data.currentYear == request.resource.data.year
+        && getAfter(/databases/$(database)/documents/counters/$(request.resource.data.companyId)).data.lastReportSequence == request.resource.data.sequence
+        && getAfter(/databases/$(database)/documents/counters/$(request.resource.data.companyId)).data.updatedBy == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/inspectionReports/$(request.resource.data.reportId))
+        && getAfter(/databases/$(database)/documents/inspectionReports/$(request.resource.data.reportId)).data.companyId == request.resource.data.companyId
+        && getAfter(/databases/$(database)/documents/inspectionReports/$(request.resource.data.reportId)).data.reportNumber == request.resource.data.reportNumber;
+
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Workshop Master Data Collections (6 collections)
+    // -------------------------------------------------------------------------
+    match /manufacturers/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+      allow create: if isId(docId) && canCreateMaster();
+      allow update: if isId(docId) && canUpdateMaster();
+      allow delete: if isId(docId) && canDeleteMaster();
+    }
+
+    match /customers/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+      allow create: if isId(docId) && canCreateMaster();
+      allow update: if isId(docId) && canUpdateMaster();
+      allow delete: if isId(docId) && canDeleteMaster();
+    }
+
+    match /vehicleTypes/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+      allow create: if isId(docId) && canCreateMaster();
+      allow update: if isId(docId) && canUpdateMaster();
+      allow delete: if isId(docId) && canDeleteMaster();
+    }
+
+    match /technicians/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+      allow create: if isId(docId) && canCreateMaster();
+      allow update: if isId(docId) && canUpdateMaster();
+      allow delete: if false;
+    }
+
+    match /reportPreparers/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+      allow create: if isId(docId) && canCreateMaster();
+      allow update: if isId(docId) && canUpdateMaster();
+      allow delete: if false;
+    }
+
+    match /workshopManagers/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+      allow create: if isId(docId) && canCreateMaster();
+      allow update: if isId(docId) && canUpdateMaster();
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. Company Branding & Contact Information (1-to-1 per company)
+    // -------------------------------------------------------------------------
+    match /companyInfo/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+
+      allow create: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager'], request.resource.data.companyId)
+        && docId == request.resource.data.companyId
+        && validCompanyInfo(request.resource.data)
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      allow update: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager'], resource.data.companyId)
+        && validCompanyInfo(request.resource.data)
+        && request.resource.data.companyId == resource.data.companyId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'logoUrl', 'logoPublicId',
+          'nameEn', 'descriptionEn', 'crNumberEn', 'vatNumberEn',
+          'nameAr', 'descriptionAr', 'crNumberAr', 'vatNumberAr',
+          'addressAr', 'phoneAr', 'mobileAr', 'emailAr', 'socialHandleAr',
+          'addressEn', 'phoneEn', 'mobileEn', 'emailEn', 'socialHandleEn',
+          'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. Vehicles
+    // -------------------------------------------------------------------------
+    match /vehicles/{docId} {
+      allow get: if isId(docId) && activeSameCo(resource.data.companyId);
+      allow list: if activeSameCo(resource.data.companyId);
+
+      allow create: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor'], request.resource.data.companyId)
+        && validVehicle(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && (!('updatedBy' in request.resource.data) || request.resource.data.updatedBy == request.auth.uid);
+
+      allow update: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor'], resource.data.companyId)
+        && validVehicle(request.resource.data)
+        && request.resource.data.companyId == resource.data.companyId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (!('updatedBy' in request.resource.data) || request.resource.data.updatedBy == request.auth.uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'manufacturerId', 'makeAr', 'makeEn', 'model', 'year',
+          'plateNumber', 'plateNumberNormalized', 'vin', 'vinNormalized',
+          'odometerReading', 'customerId', 'customerNameAr', 'customerNameEn',
+          'vehicleTypeId', 'vehicleTypeNameAr', 'vehicleTypeNameEn',
+          'additionalNotes', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager'], resource.data.companyId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 14. Inspection Reports (split `allow list` fixes Firestore query planner)
+    // -------------------------------------------------------------------------
+    function canGetReport() {
+      let u = loadUser();
+      return isActiveUser(u) && u.companyId == resource.data.companyId && (
+        isOpsReaderRole(u.role)
+        || (u.role == 'technician' && (
+          resource.data.createdBy == request.auth.uid
+          || request.auth.uid in resource.data.get('assignedTechnicianUids', [])
+        ))
+      );
+    }
+
+    function canCreateReport(docId) {
+      let u = loadUser();
+      let d = request.resource.data;
+      return isActiveUser(u)
+        && isReportCreatorRole(u.role)
+        && u.companyId == d.companyId
+        && d.createdBy == request.auth.uid
+        && d.updatedBy == request.auth.uid
+        && d.status in ['draft', 'open', 'in_progress']
+        && reportKeysValid(d)
+        && validReportScalarsCreate(d)
+        && validReportArraysCreate(d)
+        && hasValidAtomicNumberAllocation(docId, d)
+        && (
+          u.role in ['system_admin', 'general_manager', 'workshop_manager']
+          || (u.role == 'maintenance_supervisor' && supAllowedCreateFields(d))
+          || (u.role == 'technician' && techAllowedCreateFields(d))
+        );
+    }
+
+    function canEditReportContent(u, e) {
+      return isActiveUser(u) && u.companyId == e.companyId && (
+        u.role in ['system_admin', 'general_manager']
+        || (u.role == 'workshop_manager' && e.status != 'closed')
+        || (u.role == 'maintenance_supervisor' && !(e.status in ['approved', 'closed']))
+        || (u.role == 'technician'
+          && (e.createdBy == request.auth.uid || request.auth.uid in e.get('assignedTechnicianUids', []))
+          && e.status in ['draft', 'open', 'in_progress'])
+      );
+    }
+
+    function canManageReportAssignments(u, e) {
+      return isActiveUser(u) && u.companyId == e.companyId && (
+        u.role in ['system_admin', 'general_manager']
+        || (u.role == 'workshop_manager' && e.status != 'closed')
+        || (u.role == 'maintenance_supervisor' && !(e.status in ['approved', 'closed']))
+      );
+    }
+
+    function dispatchReportArrayUpdate(d, affected) {
+      return (affected.hasOnly(['faultCodes', 'updatedBy', 'updatedAt']) && optFaultList(d))
+        || (affected.hasOnly(['diagnosticProcedures', 'updatedBy', 'updatedAt']) && optDiagList(d))
+        || (affected.hasOnly(['repairWorks', 'updatedBy', 'updatedAt']) && optLegacyRepairs(d))
+        || (affected.hasOnly(['repairWorkItems', 'updatedBy', 'updatedAt']) && optRepairItemList(d))
+        || (affected.hasOnly(['partsReplaced', 'updatedBy', 'updatedAt']) && optPartList(d))
+        || (affected.hasOnly(['technicians', 'updatedBy', 'updatedAt']) && optTechList(d))
+        || (affected.hasOnly(['photos', 'updatedBy', 'updatedAt']) && optPhotoList(d));
+    }
+
+    function canUpdateReportScalars(u, d, e, affected) {
+      return d.companyId == e.companyId
+        && d.reportNumber == e.reportNumber
+        && d.createdBy == e.createdBy
+        && d.createdAt == e.createdAt
+        && (
+          (
+            u.role in ['system_admin', 'general_manager']
+            && affected.hasOnly([
+              'vehicleId', 'manufacturerId', 'makeAr', 'makeEn',
+              'vehicleModel', 'vehicleYear', 'plateNumber', 'vin', 'odometerReading',
+              'customerId', 'customerNameAr', 'customerNameEn',
+              'vehicleTypeId', 'vehicleTypeNameAr', 'vehicleTypeNameEn',
+              'dateOfRepair', 'workOrderNumber', 'quotationNumber',
+              'customerComplaint', 'initialSymptoms', 'vehicleConditionOnArrival',
+              'actualTestResults', 'measurements', 'confirmedRootCause',
+              'additionalTechnicalNotes',
+              'finalInspectionResults', 'operationalTest', 'roadTestResults', 'faultResolvedStatus',
+              'technicalRecommendations', 'similarFaultRecommendations',
+              'preparerId', 'preparedBy', 'preparedBySignatureUrl', 'preparedBySignaturePublicId',
+              'managerId', 'technicalSupervisor', 'supervisorSignatureUrl', 'supervisorSignaturePublicId',
+              'reportLanguage', 'status', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            u.role == 'workshop_manager'
+            && e.status != 'closed'
+            && affected.hasOnly([
+              'vehicleId', 'manufacturerId', 'makeAr', 'makeEn',
+              'vehicleModel', 'vehicleYear', 'plateNumber', 'vin', 'odometerReading',
+              'customerId', 'customerNameAr', 'customerNameEn',
+              'vehicleTypeId', 'vehicleTypeNameAr', 'vehicleTypeNameEn',
+              'dateOfRepair', 'workOrderNumber', 'quotationNumber',
+              'customerComplaint', 'initialSymptoms', 'vehicleConditionOnArrival',
+              'actualTestResults', 'measurements', 'confirmedRootCause',
+              'additionalTechnicalNotes',
+              'finalInspectionResults', 'operationalTest', 'roadTestResults', 'faultResolvedStatus',
+              'technicalRecommendations', 'similarFaultRecommendations',
+              'preparerId', 'preparedBy', 'preparedBySignatureUrl', 'preparedBySignaturePublicId',
+              'managerId', 'technicalSupervisor', 'supervisorSignatureUrl', 'supervisorSignaturePublicId',
+              'reportLanguage', 'status', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            u.role == 'maintenance_supervisor'
+            && !(e.status in ['approved', 'closed'])
+            && d.status in ['draft', 'open', 'in_progress', 'pending_approval']
+            && affected.hasOnly([
+              'vehicleId', 'manufacturerId', 'makeAr', 'makeEn',
+              'vehicleModel', 'vehicleYear', 'plateNumber', 'vin', 'odometerReading',
+              'customerId', 'customerNameAr', 'customerNameEn',
+              'vehicleTypeId', 'vehicleTypeNameAr', 'vehicleTypeNameEn',
+              'dateOfRepair',
+              'customerComplaint', 'initialSymptoms', 'vehicleConditionOnArrival',
+              'actualTestResults', 'measurements', 'confirmedRootCause',
+              'additionalTechnicalNotes',
+              'finalInspectionResults', 'operationalTest', 'roadTestResults', 'faultResolvedStatus',
+              'technicalRecommendations', 'similarFaultRecommendations',
+              'preparerId', 'preparedBy', 'preparedBySignatureUrl', 'preparedBySignaturePublicId',
+              'reportLanguage', 'status', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            u.role == 'technician'
+            && (e.createdBy == request.auth.uid || request.auth.uid in e.get('assignedTechnicianUids', []))
+            && e.status in ['draft', 'open', 'in_progress']
+            && d.status in ['draft', 'open', 'in_progress', 'pending_approval']
+            && affected.hasOnly([
+              'odometerReading', 'dateOfRepair',
+              'customerComplaint', 'initialSymptoms', 'vehicleConditionOnArrival',
+              'actualTestResults', 'measurements', 'confirmedRootCause',
+              'additionalTechnicalNotes',
+              'finalInspectionResults', 'operationalTest', 'roadTestResults', 'faultResolvedStatus',
+              'technicalRecommendations', 'similarFaultRecommendations',
+              'status', 'updatedBy', 'updatedAt'
+            ])
+          )
+        )
+        && validReportScalarsAffected(d, affected);
+    }
+
+    function canUpdateReport() {
+      let d = request.resource.data;
+      let e = resource.data;
+      let affected = d.diff(e).affectedKeys();
+      let u = loadUser();
+      return request.auth != null
+        && exists(userPath())
+        && isActiveUser(u)
+        && u.companyId == e.companyId
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt is timestamp && d.updatedAt <= request.time
+        && (
+          (affected.hasOnly(['assignedTechnicianUids', 'updatedBy', 'updatedAt'])
+            && canManageReportAssignments(u, e)
+            && optUidList(d, 'assignedTechnicianUids'))
+          || (affected.hasAny([
+              'faultCodes', 'diagnosticProcedures', 'repairWorks',
+              'repairWorkItems', 'partsReplaced', 'technicians', 'photos'
+            ])
+            && canEditReportContent(u, e)
+            && dispatchReportArrayUpdate(d, affected))
+          || canUpdateReportScalars(u, d, e, affected)
+        );
+    }
+
+    match /inspectionReports/{docId} {
+      allow get: if isId(docId) && request.auth != null && exists(userPath()) && canGetReport();
+
+      // Separate `allow list` statements let Firestore independently validate
+      // ops query (`companyId ==`) AND dual technician queries (`createdBy ==` / `array-contains`).
+      allow list: if activeRoleSameCo(
+        ['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'accountant'],
+        resource.data.companyId
+      );
+      allow list: if activeRoleSameCo(['technician'], resource.data.companyId)
+        && resource.data.createdBy == request.auth.uid;
+      allow list: if activeRoleSameCo(['technician'], resource.data.companyId)
+        && request.auth.uid in resource.data.assignedTechnicianUids;
+
+      allow create: if isId(docId) && request.auth != null && exists(userPath()) && canCreateReport(docId);
+      allow update: if isId(docId) && canUpdateReport();
+      allow delete: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager'], resource.data.companyId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 15. Maintenance Cards (`/maintenanceCards/{reportId}`)
+    // -------------------------------------------------------------------------
+    function canGetCard() {
+      let u = loadUser();
+      return isActiveUser(u) && u.companyId == resource.data.companyId && (
+        isOpsReaderRole(u.role)
+        || (u.role == 'technician' && (
+          resource.data.createdBy == request.auth.uid
+          || request.auth.uid in resource.data.get('assignedTechnicianUids', [])
+        ))
+      );
+    }
+
+    function canUpdateCard(reportId) {
+      let u = loadUser();
+      let d = request.resource.data;
+      let e = resource.data;
+      let affected = d.diff(e).affectedKeys();
+      return isActiveUser(u)
+        && u.companyId == e.companyId
+        && validMaintenanceCard(d)
+        && d.companyId == e.companyId
+        && d.reportId == e.reportId
+        && d.reportId == reportId
+        && d.createdBy == e.createdBy
+        && d.createdAt == e.createdAt
+        && d.updatedBy == request.auth.uid
+        && (
+          (
+            u.role in ['system_admin', 'general_manager']
+            && affected.hasOnly([
+              'reportNumber', 'plateNumber', 'driverName', 'driverMobile',
+              'driverSignatureUrl', 'driverSignaturePublicId',
+              'status', 'assignedTechnicianUids', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            u.role == 'workshop_manager'
+            && e.status != 'closed'
+            && affected.hasOnly([
+              'reportNumber', 'plateNumber', 'driverName', 'driverMobile',
+              'driverSignatureUrl', 'driverSignaturePublicId',
+              'status', 'assignedTechnicianUids', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            u.role == 'maintenance_supervisor'
+            && !(e.status in ['approved', 'closed'])
+            && d.status in ['draft', 'open', 'in_progress', 'pending_approval']
+            && affected.hasOnly([
+              'driverName', 'driverMobile',
+              'driverSignatureUrl', 'driverSignaturePublicId',
+              'status', 'assignedTechnicianUids', 'updatedBy', 'updatedAt'
+            ])
+          )
+          || (
+            u.role == 'technician'
+            && (e.createdBy == request.auth.uid || request.auth.uid in e.get('assignedTechnicianUids', []))
+            && e.status in ['draft', 'open', 'in_progress']
+            && d.status in ['draft', 'open', 'in_progress', 'pending_approval']
+            && affected.hasOnly([
+              'driverName', 'driverMobile',
+              'driverSignatureUrl', 'driverSignaturePublicId',
+              'status', 'updatedBy', 'updatedAt'
+            ])
+          )
+        );
+    }
+
+    match /maintenanceCards/{reportId} {
+      allow get: if isId(reportId) && request.auth != null && exists(userPath()) && canGetCard();
+
+      allow list: if activeRoleSameCo(
+        ['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor', 'accountant'],
+        resource.data.companyId
+      );
+      allow list: if activeRoleSameCo(['technician'], resource.data.companyId)
+        && resource.data.createdBy == request.auth.uid;
+      allow list: if activeRoleSameCo(['technician'], resource.data.companyId)
+        && request.auth.uid in resource.data.assignedTechnicianUids;
+
+      allow create: if isId(reportId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'maintenance_supervisor'], request.resource.data.companyId)
+        && validMaintenanceCard(request.resource.data)
+        && request.resource.data.reportId == reportId
+        && isSameCompanyReport(reportId, request.resource.data.companyId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.status in ['draft', 'open', 'in_progress'];
+
+      allow update: if isId(reportId) && request.auth != null && exists(userPath()) && canUpdateCard(reportId);
+
+      allow delete: if isId(reportId)
+        && activeRoleSameCo(['system_admin', 'general_manager'], resource.data.companyId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 16. Financial Collections: Quotations & Invoices
+    // -------------------------------------------------------------------------
+    function canUpdateFinancial() {
+      let u = loadUser();
+      let d = request.resource.data;
+      let e = resource.data;
+      return isActiveUser(u)
+        && u.companyId == e.companyId
+        && validFinancialDoc(d)
+        && d.companyId == e.companyId
+        && d.createdBy == e.createdBy
+        && d.createdAt == e.createdAt
+        && d.updatedBy == request.auth.uid
+        && (u.role in ['system_admin', 'general_manager']
+          || (u.role == 'accountant' && !(e.status in ['paid', 'cancelled', 'locked'])))
+        && d.diff(e).affectedKeys().hasOnly([
+          'documentNumber', 'reportId', 'customerId', 'customerNameAr', 'customerNameEn',
+          'status', 'subtotalAmount', 'taxAmount', 'totalAmount', 'currency',
+          'notes', 'issuedDate', 'dueDate', 'updatedBy', 'updatedAt'
+        ]);
+    }
+
+    match /quotations/{docId} {
+      allow get: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'accountant'], resource.data.companyId);
+      allow list: if activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'accountant'], resource.data.companyId);
+
+      allow create: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'accountant'], request.resource.data.companyId)
+        && validFinancialDoc(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.status in ['draft', 'sent'];
+
+      allow update: if isId(docId) && request.auth != null && exists(userPath()) && canUpdateFinancial();
+
+      allow delete: if isId(docId)
+        && activeRoleSameCo(['system_admin'], resource.data.companyId);
+    }
+
+    match /invoices/{docId} {
+      allow get: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'accountant'], resource.data.companyId);
+      allow list: if activeRoleSameCo(['system_admin', 'general_manager', 'workshop_manager', 'accountant'], resource.data.companyId);
+
+      allow create: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager', 'accountant'], request.resource.data.companyId)
+        && validFinancialDoc(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.status in ['draft', 'sent'];
+
+      allow update: if isId(docId) && request.auth != null && exists(userPath()) && canUpdateFinancial();
+
+      allow delete: if isId(docId)
+        && activeRoleSameCo(['system_admin'], resource.data.companyId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 17. Append-Only Audit Logs (immutable once written)
+    // -------------------------------------------------------------------------
+    match /auditLogs/{docId} {
+      allow get: if isId(docId)
+        && activeRoleSameCo(['system_admin', 'general_manager'], resource.data.companyId);
+      allow list: if activeRoleSameCo(['system_admin', 'general_manager'], resource.data.companyId);
+
+      allow create: if isId(docId)
+        && activeSameCo(request.resource.data.companyId)
+        && validAuditLog(request.resource.data)
+        && request.resource.data.actorUid == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+  }
+}

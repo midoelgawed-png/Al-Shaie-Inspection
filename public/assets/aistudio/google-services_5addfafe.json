@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "154506962771",
+    "project_id": "al-shaie-inspection",
+    "storage_bucket": "al-shaie-inspection.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:154506962771:android:f6f37537d50be9df19a3a6",
+        "android_client_info": {
+          "package_name": "com.aistudio.shaieinspect.krmtxz"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "154506962771-nu6hg343u73n7jso8otom3fd3bop75em.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCbdk7AVYGbqf2aV-JY66yBSl0Vu_SeRL0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "154506962771-nu6hg343u73n7jso8otom3fd3bop75em.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
